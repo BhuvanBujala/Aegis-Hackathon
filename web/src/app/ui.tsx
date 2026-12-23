@@ -1,4 +1,5 @@
 import type { Status } from '../backend'
+import { VerdictTag } from '../icons'
 import type { Verdict } from '../report'
 
 export const Failure = ({ message, onRetry }: { message: string; onRetry?: () => void }) => (
@@ -11,6 +12,6 @@ export const Loading = ({ what }: { what: string }) => <p className="loading" ro
 
 const STATUS_TEXT: Record<Status, string> = { queued: 'Waiting to start', running: 'Running', done: 'Done', failed: 'Failed', cancelled: 'Cancelled' }
 export const Outcome = ({ status, verdict }: { status: Status; verdict: Verdict | null }) =>
-  verdict ? <strong className={`stamp ${verdict.toLowerCase()}`}>{verdict}</strong> : <span className="status">{STATUS_TEXT[status]}</span>
+  verdict ? <VerdictTag verdict={verdict} /> : <span className="status">{STATUS_TEXT[status]}</span>
 
 export const shortDate = (iso: string) => new Date(iso).toLocaleDateString('en-US', { dateStyle: 'medium', timeZone: 'UTC' })

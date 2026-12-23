@@ -1,90 +1,63 @@
-import { StrictMode } from 'react'
+import { ArrowRight, Scissors, Undo2 } from 'lucide-react'
+import { StrictMode, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@fontsource-variable/archivo/wdth.css'
+import '@fontsource-variable/anybody/wdth.css'
+import '@fontsource-variable/special-gothic/wdth.css'
 import './style.css'
-import { Gel } from './Gel'
-import { Header } from './Header'
+import './home.css'
 import { SAMPLES } from './backend/samples'
+import { Canvas } from './graph/Canvas'
+import { stoppedNodes, traceBack, TYPE_NAME } from './graph/model'
+import { Answers } from './home/Answers'
+import { Ask } from './home/Ask'
+import { Film } from './home/Film'
+import { Finish } from './home/Finish'
+import { Judge } from './home/Judge'
+import { Story } from './home/Story'
+import { Why } from './home/Why'
 
 const { id, report } = SAMPLES[0]
-const example = `./app/?investigation=${id}`
+const linkTo = (sample: string) => `./app/?investigation=${sample}`
+const STOPPED = stoppedNodes(report)
+const { startLine, endLine } = report.attribution
+const LINES = `lines ${startLine} to ${endLine}`
+
+function Explore() {
+  const [selected, select] = useState<string>()
+  const [removed, setRemoved] = useState(false)
+  const node = report.graph.nodes.find((n) => n.id === selected)
+  const lit = useMemo(() => (selected ? traceBack(report.graph, selected) : undefined), [selected])
+  return (
+    <section className="explore" id="graph">
+      <div className="wrap explore-head">
+        <div><h2>See how it knows</h2><p>Every line is something Aegis recorded. Remove the suspect code and watch the harm stop.</p></div>
+        <button type="button" className={removed ? 'button' : 'button primary'} aria-pressed={removed} onClick={() => setRemoved(!removed)}>{removed ? <Undo2 /> : <Scissors />}{removed ? `Put ${LINES} back` : `Remove ${LINES}`}</button>
+      </div>
+      <div className="explore-graph">
+        <Canvas report={report} selected={selected} onSelect={select} lit={lit} stopped={removed ? STOPPED : undefined} />
+        <div className="graph-note" aria-live="polite">
+          {node ? <><strong>{TYPE_NAME[node.type]} {node.label}</strong><span>{report.evidence.find((e) => e.id === node.evidenceId)!.detail}</span></> : <><strong>Drag anything, or select it to trace it back</strong><span>Sample data. {report.subject.name} is a made-up package.</span></>}
+          <a href={linkTo(id)}>Open it in the app<ArrowRight aria-hidden /></a>
+        </div>
+      </div>
+    </section>
+  )
+}
 
 function Home() {
   return (
     <>
-      <Header home="./">
-        <nav aria-label="Main">
-          <a href="#how">How it works</a>
-          <a href="#limits">Limits</a>
-          <a href="./app/">Open Aegis</a>
-        </nav>
-      </Header>
+      <a className="skip" href="#main">Skip to content</a>
       <main>
-        <section className="hero wrap">
-          <h1>See what a package update really does</h1>
-          <div className="hero-side">
-            <p>
-              Aegis installs the old and new versions of an open-source package side by side, many times
-              over. It shows you what the new one started doing, and which lines are responsible.
-            </p>
-            <a className="button primary" href={example}>Open the example investigation</a>
-          </div>
-          <div className="hero-gel">
-            <p className="sample-note">
-              Sample data: a made-up Python package, {report.subject.name}, updated from{' '}
-              {report.subject.baseline} to {report.subject.candidate}.
-            </p>
-            <Gel report={report} />
-          </div>
-        </section>
-
-        <section className="wrap band-section" id="how">
-          <h2>How it works</h2>
-          <ol className="steps">
-            <li>
-              <h3>Run both versions</h3>
-              <p>Each version is installed repeatedly in a sealed container, with fake credentials and a simulated network. Every file, process and connection is recorded.</p>
-            </li>
-            <li>
-              <h3>Compare the runs</h3>
-              <p>Software varies a little every time. Repeating the runs separates that noise from behavior that only the new version shows.</p>
-            </li>
-            <li>
-              <h3>Take the change out</h3>
-              <p>Aegis removes the suspect lines and runs again. If the behavior stops, those lines caused it. If it doesn't, the report says the cause is unknown.</p>
-            </li>
-          </ol>
-        </section>
-
-        <section className="wrap band-section">
-          <h2>What it adds to a vulnerability scanner</h2>
-          <div className="table-scroll" tabIndex={0} role="group" aria-label="Comparison table">
-            <table className="compare">
-              <thead>
-                <tr><th scope="col">Question</th><th scope="col">Typical scanner</th><th scope="col">Aegis</th></tr>
-              </thead>
-              <tbody>
-                <tr><th scope="row">Is there a published vulnerability?</th><td>Yes, its main job</td><td>Shown as context</td></tr>
-                <tr><th scope="row">Did the update start doing something new?</th><td>Not usually tested</td><td>Tested by running both versions</td></tr>
-                <tr><th scope="row">Which lines caused it?</th><td>Not covered</td><td>Tested by removing them</td></tr>
-                <tr><th scope="row">How did the change get in?</th><td>Not covered</td><td>Traced through commits and releases</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <section className="wrap band-section split" id="limits">
-          <h2>What it can't tell you</h2>
-          <ul className="plain">
-            <li><strong>That a package is safe.</strong> Finding nothing means nothing showed up in these runs. Code can wait, or notice that it is being tested.</li>
-            <li><strong>What someone intended.</strong> Unusual contributor activity is context. New people and big refactors look unusual too.</li>
-            <li><strong>Anything on an AI's word alone.</strong> Verdicts come from recorded runs and fixed rules. AI-written explanations are labeled.</li>
-          </ul>
-        </section>
+        <Film />
+        <Why />
+        <Story />
+        <Explore />
+        <Judge />
+        <Answers />
+        <Ask />
       </main>
-      <footer className="wrap">
-        <p>Aegis is a hackathon prototype. This page describes the intended design, and its investigations are sample data until the testing engine, Sleeper, is connected.</p>
-      </footer>
+      <Finish />
     </>
   )
 }

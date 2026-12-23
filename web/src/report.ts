@@ -9,7 +9,7 @@ export const VERDICTS = ['PASS', 'REVIEW', 'BLOCK', 'INCONCLUSIVE'] as const
 export type Verdict = (typeof VERDICTS)[number]
 export const VARIANTS = ['baseline', 'candidate', 'ablated'] as const
 export type Variant = (typeof VARIANTS)[number]
-export const NODE_TYPES = ['account', 'commit', 'file', 'version', 'behavior'] as const
+export const NODE_TYPES = ['account', 'commit', 'file', 'version', 'behavior', 'host'] as const
 export type NodeType = (typeof NODE_TYPES)[number]
 
 export interface Run {
@@ -59,6 +59,8 @@ export interface GraphNode {
   label: string
   evidenceId: string
   suspicious?: boolean
+  /** For behaviors: which entry in `behaviors` this node stands for. */
+  behaviorId?: string
 }
 export interface GraphEdge {
   from: string
@@ -162,6 +164,7 @@ export function parseReport(input: unknown): Report {
   nodes.forEach(({ o, path }) => {
     oneOf(o.type, NODE_TYPES, `${path}.type`)
     cite(o.evidenceId, `${path}.evidenceId`)
+    if (o.behaviorId !== undefined) ref(behaviorIds, o.behaviorId, `${path}.behaviorId`, 'behavior')
   })
   const nodeIds = ids(nodes)
   each('edges', ['label'], graph, 'graph.').forEach(({ o, path }) => {

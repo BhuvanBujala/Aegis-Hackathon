@@ -2,8 +2,9 @@ import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test } from 'vitest'
 import colorkit from './backend/samples/colorkit.json'
-import { Gel } from './Gel'
-import { layout } from './Graph'
+import { createLayout, stoppedNodes, traceBack } from './graph/model'
+import { sceneAt } from './home/scenes'
+import { Matrix } from './Matrix'
 import { ReportView } from './ReportView'
 import { isNew, parseReport, safeUrl, tally, type Report } from './report'
 
@@ -33,7 +34,7 @@ test('unfinished runs are left out of counts and disclosed', () => {
   const r = sample()
   r.runs.find((x) => x.variant === 'candidate')!.completed = false
   expect(tally(r, 'read-credentials', 'candidate')).toEqual({ seen: 9, total: 9 })
-  render(<Gel report={r} />)
+  render(<Matrix report={r} />)
   expect(screen.getByText(/1 unfinished run is left out/)).toBeTruthy()
 })
 
@@ -50,7 +51,7 @@ test('only web links are clickable', () => {
 })
 
 test('removing the change clears the new behavior, and it can be put back', async () => {
-  render(<Gel report={sample()} />)
+  render(<ReportView banner view="report" report={sample()} />)
   const row = () => screen.getByRole('row', { name: /Reads ~\/.aws/ }).textContent
   expect(row()).toContain('10 of 10 runs')
   await userEvent.click(screen.getByRole('button', { name: 'Remove lines 41 to 48 of setup.py' }))
@@ -62,7 +63,7 @@ test('removing the change clears the new behavior, and it can be put back', asyn
 test('an unknown cause offers no removal control', () => {
   const r = sample()
   r.attribution = { status: 'inconclusive', summary: 'Removing it changed nothing.', patch: [] }
-  render(<ReportView banner report={parseReport(r)} />)
+  render(<ReportView banner view="report" report={parseReport(r)} />)
   expect(screen.getByRole('heading', { name: 'The cause is unknown' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull()
 })
@@ -71,17 +72,49 @@ test('a clean result never reads as safe', () => {
   const r = sample()
   r.verdict = { status: 'PASS', headline: 'No new behavior was seen.', reasons: [] }
   r.runs.forEach((x) => { x.behaviorIds = ['build'] })
-  render(<ReportView banner report={r} />)
+  render(<ReportView banner view="report" report={r} />)
   expect(screen.getAllByText(/does not mean the package is safe/)).toHaveLength(2)
 })
 
-test('graph nodes get distinct positions', () => {
-  const { nodes } = sample().graph
-  expect(new Set([...layout(nodes).at.values()].map((p) => `${p.x},${p.y}`)).size).toBe(nodes.length)
+test('graph nodes never overlap, in either layout', () => {
+  const { nodes, edges } = sample().graph
+  for (const mode of ['flow', 'web'] as const) {
+    const { placed } = createLayout(nodes, edges, mode)
+    for (const a of placed) for (const b of placed) if (a !== b) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThan(44)
+  }
 })
 
-test('selecting a graph node shows its connections', async () => {
+test('tracing a suspicious server leads to one account', () => {
+  const { graph } = sample()
+  expect([...traceBack(graph, 'h1')].sort()).toEqual(['b', 'c2', 'f2', 'h1', 'n2', 'v2'])
+})
+
+test('taking the lines out stops only what the recorded runs show', () => {
+  expect([...stoppedNodes(sample())].sort()).toEqual(['h1', 'n1', 'n2'])
+  const r = sample()
+  r.runs.find((x) => x.variant === 'ablated')!.behaviorIds.push('connect-out')
+  expect([...stoppedNodes(r)]).toEqual(['n1'])
+})
+
+test('the graph can be inspected, traced and filtered', async () => {
   render(<ReportView banner report={sample()} />)
-  await userEvent.click(screen.getByRole('button', { name: /5e0d7b1/ }))
-  expect(screen.getByText(/maintainer-a wrote 5e0d7b1/)).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Server collect.example, suspicious' }))
+  expect(screen.getByRole('heading', { name: 'collect.example' })).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Trace to origin' }))
+  expect(screen.getByRole('button', { name: 'Stop tracing' })).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Remove lines 41 to 48' }))
+  expect(screen.getByRole('button', { name: 'Server collect.example, suspicious, stopped' })).toBeTruthy()
+  await userEvent.click(screen.getByRole('button', { name: 'Hide normal activity' }))
+  expect(screen.queryByRole('button', { name: 'File convert.py' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Account contributor-b' })).toBeTruthy()
+})
+
+test('selecting a run says what it did', async () => {
+  render(<Matrix report={sample()} />)
+  await userEvent.click(screen.getByRole('button', { name: '1.4.3, new version, run 7' }))
+  expect(screen.getByText(/run 7:/).parentElement!.textContent).toMatch(/reads ~\/.aws\/credentials\.$/)
+})
+
+test('each scene of a scrolling section gets the same share', () => {
+  expect([0, 0.1, 0.5, 0.9, 1].map((p) => sceneAt(p))).toEqual([0, 0, 2, 4, 4])
 })

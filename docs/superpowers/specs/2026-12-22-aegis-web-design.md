@@ -42,3 +42,19 @@ Requested: a complete frontend, with adapters so the backend is connected separa
 - **Rules:** sample mode refuses real repositories, a failing backend never falls
   back to sample data, and every response is checked before it is shown.
 - Pages live in the query string, so any static host works without setup.
+
+## Update, 2026-12-22: new look
+
+Replaces **Look** above, which was rejected.
+
+- **Colors**, given by the team: `#1b222c`, `#12151c`, `#661b1c`, `#531516`, `#191d26`.
+  Red means new or suspicious.
+- **App**, based on Maltego and Notion: a link graph you can drag, trace and filter,
+  inside a sidebar workspace with tables, a board and document-style reports.
+- **Type:** Anybody for headlines, because its squared curves match the logo, and Special
+  Gothic for everything else. Archivo was tried first and rejected.
+- **Landing page:** very large headlines and few words, on flat color with square corners and no
+  glow. Each section has its own object and layout: a parcel that opens, a full-width run sheet,
+  the evidence graph, a guessing game, an inspection tag, plain answers, and the logo drawing
+  itself. An earlier version used glass drops everywhere and was rejected.
+- **Logo**, by the team: a red slanted A with light EGIS letters, traced as a vector.

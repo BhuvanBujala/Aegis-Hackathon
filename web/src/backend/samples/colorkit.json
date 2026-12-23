@@ -57,7 +57,7 @@
       "id": "connect-out",
       "kind": "network",
       "label": "Connects to an outside server",
-      "detail": "Caught by a simulated server inside the container. Nothing left the machine.",
+      "detail": "It asked for collect.example. A simulated server inside the container answered, and nothing left the machine.",
       "evidenceId": "runs-new"
     }
   ],
@@ -489,6 +489,24 @@
       "source": "git show a91f3c2"
     },
     {
+      "id": "commit-docs",
+      "title": "Commit 77c1e90",
+      "detail": "\"Update install docs\". Changes README.md only.",
+      "source": "git show 77c1e90"
+    },
+    {
+      "id": "commit-speed",
+      "title": "Commit 2f6bc04",
+      "detail": "\"Speed up palette parsing\". Changes palette.py and test_palette.py only.",
+      "source": "git show 2f6bc04"
+    },
+    {
+      "id": "commit-typo",
+      "title": "Commit 91ab3de",
+      "detail": "\"Fix typos\". Changes README.md only.",
+      "source": "git show 91ab3de"
+    },
+    {
       "id": "release-old",
       "title": "Release 1.4.2",
       "detail": "Package metadata for the old version.",
@@ -549,10 +567,34 @@
         "evidenceId": "history"
       },
       {
+        "id": "c",
+        "type": "account",
+        "label": "contributor-c",
+        "evidenceId": "history"
+      },
+      {
         "id": "c1",
         "type": "commit",
         "label": "5e0d7b1",
         "evidenceId": "commit-old"
+      },
+      {
+        "id": "c5",
+        "type": "commit",
+        "label": "77c1e90",
+        "evidenceId": "commit-docs"
+      },
+      {
+        "id": "c3",
+        "type": "commit",
+        "label": "2f6bc04",
+        "evidenceId": "commit-speed"
+      },
+      {
+        "id": "c4",
+        "type": "commit",
+        "label": "91ab3de",
+        "evidenceId": "commit-typo"
       },
       {
         "id": "c2",
@@ -566,6 +608,24 @@
         "type": "file",
         "label": "convert.py",
         "evidenceId": "commit-old"
+      },
+      {
+        "id": "f3",
+        "type": "file",
+        "label": "palette.py",
+        "evidenceId": "commit-speed"
+      },
+      {
+        "id": "f4",
+        "type": "file",
+        "label": "test_palette.py",
+        "evidenceId": "commit-speed"
+      },
+      {
+        "id": "f5",
+        "type": "file",
+        "label": "README.md",
+        "evidenceId": "commit-typo"
       },
       {
         "id": "f2",
@@ -590,20 +650,51 @@
       {
         "id": "n0",
         "type": "behavior",
-        "label": "Normal install",
-        "evidenceId": "runs-old"
+        "label": "Reads its own files",
+        "evidenceId": "runs-old",
+        "behaviorId": "read-package"
+      },
+      {
+        "id": "n3",
+        "type": "behavior",
+        "label": "Starts build step",
+        "evidenceId": "runs-old",
+        "behaviorId": "build"
+      },
+      {
+        "id": "n4",
+        "type": "behavior",
+        "label": "Writes site-packages",
+        "evidenceId": "runs-old",
+        "behaviorId": "install-files"
+      },
+      {
+        "id": "n5",
+        "type": "behavior",
+        "label": "Writes pip cache",
+        "evidenceId": "runs-old",
+        "behaviorId": "cache"
       },
       {
         "id": "n1",
         "type": "behavior",
         "label": "Reads credentials",
         "evidenceId": "runs-new",
-        "suspicious": true
+        "suspicious": true,
+        "behaviorId": "read-credentials"
       },
       {
         "id": "n2",
         "type": "behavior",
         "label": "Connects out",
+        "evidenceId": "runs-new",
+        "suspicious": true,
+        "behaviorId": "connect-out"
+      },
+      {
+        "id": "h1",
+        "type": "host",
+        "label": "collect.example",
         "evidenceId": "runs-new",
         "suspicious": true
       }
@@ -616,16 +707,58 @@
         "evidenceId": "commit-old"
       },
       {
+        "from": "a",
+        "to": "c3",
+        "label": "wrote",
+        "evidenceId": "commit-speed"
+      },
+      {
+        "from": "b",
+        "to": "c5",
+        "label": "wrote",
+        "evidenceId": "commit-docs"
+      },
+      {
         "from": "b",
         "to": "c2",
         "label": "wrote",
         "evidenceId": "commit-new"
       },
       {
+        "from": "c",
+        "to": "c4",
+        "label": "wrote",
+        "evidenceId": "commit-typo"
+      },
+      {
         "from": "c1",
         "to": "f1",
         "label": "changed",
         "evidenceId": "commit-old"
+      },
+      {
+        "from": "c3",
+        "to": "f3",
+        "label": "changed",
+        "evidenceId": "commit-speed"
+      },
+      {
+        "from": "c3",
+        "to": "f4",
+        "label": "changed",
+        "evidenceId": "commit-speed"
+      },
+      {
+        "from": "c5",
+        "to": "f5",
+        "label": "changed",
+        "evidenceId": "commit-docs"
+      },
+      {
+        "from": "c4",
+        "to": "f5",
+        "label": "changed",
+        "evidenceId": "commit-typo"
       },
       {
         "from": "c2",
@@ -640,7 +773,25 @@
         "evidenceId": "release-old"
       },
       {
+        "from": "f5",
+        "to": "v1",
+        "label": "shipped in",
+        "evidenceId": "release-old"
+      },
+      {
         "from": "f1",
+        "to": "v2",
+        "label": "shipped in",
+        "evidenceId": "release-new"
+      },
+      {
+        "from": "f3",
+        "to": "v2",
+        "label": "shipped in",
+        "evidenceId": "release-new"
+      },
+      {
+        "from": "f5",
         "to": "v2",
         "label": "shipped in",
         "evidenceId": "release-new"
@@ -658,8 +809,44 @@
         "evidenceId": "runs-old"
       },
       {
+        "from": "v1",
+        "to": "n3",
+        "label": "showed",
+        "evidenceId": "runs-old"
+      },
+      {
+        "from": "v1",
+        "to": "n4",
+        "label": "showed",
+        "evidenceId": "runs-old"
+      },
+      {
+        "from": "v1",
+        "to": "n5",
+        "label": "showed",
+        "evidenceId": "runs-old"
+      },
+      {
         "from": "v2",
         "to": "n0",
+        "label": "showed",
+        "evidenceId": "runs-new"
+      },
+      {
+        "from": "v2",
+        "to": "n3",
+        "label": "showed",
+        "evidenceId": "runs-new"
+      },
+      {
+        "from": "v2",
+        "to": "n4",
+        "label": "showed",
+        "evidenceId": "runs-new"
+      },
+      {
+        "from": "v2",
+        "to": "n5",
         "label": "showed",
         "evidenceId": "runs-new"
       },
@@ -673,6 +860,12 @@
         "from": "v2",
         "to": "n2",
         "label": "showed",
+        "evidenceId": "runs-new"
+      },
+      {
+        "from": "n2",
+        "to": "h1",
+        "label": "asked for",
         "evidenceId": "runs-new"
       }
     ]

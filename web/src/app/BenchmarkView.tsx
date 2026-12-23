@@ -15,11 +15,15 @@ export function score(b: Benchmark, method: string) {
   }
 }
 
+const Marks = ({ n, of }: { n: number; of: number }) => (
+  <span className="marks" aria-hidden="true">{Array.from({ length: of }, (_, i) => <i key={i} className={i < n ? 'on' : undefined} />)}</span>
+)
+
 export function BenchmarkView() {
   const { data, error, retry } = useLoad(load)
   const backend = useBackend()
   return (
-    <div className="wrap page">
+    <div className="page wide-page">
       <h1>Benchmark</h1>
       <p className="after-title">The same package updates, checked in different ways. Some are harmful and some only look that way.</p>
       {error && <Failure message={error} onRetry={retry} />}
@@ -28,8 +32,8 @@ export function BenchmarkView() {
       {data && (
         <>
           {data.provenance === 'sample' && backend.kind !== 'sample' && <p className="success">Sample data. These results are made up.</p>}
-          <div className="table-scroll" tabIndex={0} role="group" aria-label="Scores">
-            <table className="compare scores">
+          <div className="scroll-x" tabIndex={0} role="group" aria-label="Scores">
+            <table className="database scores">
               <thead><tr><th scope="col">Method</th><th scope="col">Harmful updates caught</th><th scope="col">False alarms</th><th scope="col">Inconclusive</th></tr></thead>
               <tbody>
                 {data.methods.map((m) => {
@@ -37,7 +41,9 @@ export function BenchmarkView() {
                   return (
                     <tr key={m.id}>
                       <th scope="row"><strong>{m.name}</strong><span>{m.description}</span></th>
-                      <td><strong>{s.caught}</strong> of {s.harmful}</td><td><strong>{s.falseAlarms}</strong> of {s.harmless}</td><td><strong>{s.inconclusive}</strong> of {data.cases.length}</td>
+                      <td><strong>{s.caught}</strong> of {s.harmful}<Marks n={s.caught} of={s.harmful} /></td>
+                      <td><strong>{s.falseAlarms}</strong> of {s.harmless}<Marks n={s.falseAlarms} of={s.harmless} /></td>
+                      <td><strong>{s.inconclusive}</strong> of {data.cases.length}</td>
                     </tr>
                   )
                 })}
@@ -45,10 +51,10 @@ export function BenchmarkView() {
             </table>
           </div>
           {(['harmful', 'harmless'] as const).map((kind) => (
-            <section className="band-section" key={kind}>
+            <section className="block-section" key={kind}>
               <h2>{kind === 'harmful' ? 'Harmful updates' : 'Harmless updates'}</h2>
-              <div className="table-scroll" tabIndex={0} role="group" aria-label={`${kind} cases`}>
-                <table className="compare cases">
+              <div className="scroll-x" tabIndex={0} role="group" aria-label={`${kind} cases`}>
+                <table className="database cases">
                   <thead><tr><th scope="col">Case</th>{data.methods.map((m) => <th scope="col" key={m.id}>{m.name}</th>)}</tr></thead>
                   <tbody>
                     {data.cases.filter((c) => c.kind === kind).map((c) => (

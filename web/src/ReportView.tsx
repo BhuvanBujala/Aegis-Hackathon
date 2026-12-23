@@ -1,7 +1,11 @@
-import type { ReactNode } from 'react'
+import { Download, FileText, Waypoints } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Cite } from './Cite'
-import { Gel } from './Gel'
-import { Graph } from './Graph'
+import { canRemoveChange } from './graph/model'
+import { GraphView } from './graph/GraphView'
+import { VerdictTag } from './icons'
+import { Matrix } from './Matrix'
+import { Patch } from './Patch'
 import { isNew, safeUrl, type Report } from './report'
 
 const VERDICT_TEXT = {
@@ -10,14 +14,10 @@ const VERDICT_TEXT = {
   BLOCK: "Don't install this version.",
   INCONCLUSIVE: 'The runs did not give a clear answer.',
 }
-const CAUSE_TITLE = {
-  isolated: 'What caused it',
-  inconclusive: 'The cause is unknown',
-  not_run: 'The cause was not tested',
-}
+const CAUSE_TITLE = { isolated: 'What caused it', inconclusive: 'The cause is unknown', not_run: 'The cause was not tested' }
 
-const day = (iso: string) =>
-  new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) + ' UTC'
+const day = (iso: string) => new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) + ' UTC'
+
 function download(report: Report) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
   const link = document.createElement('a')
@@ -27,146 +27,118 @@ function download(report: Report) {
   URL.revokeObjectURL(url)
 }
 
-export function ReportView({ report, banner, actions }: { report: Report; banner: boolean; actions?: ReactNode }) {
+export function ReportView({ report, banner, actions, view = 'graph', onView }: { report: Report; banner: boolean; actions?: ReactNode; view?: string; onView?: (view: 'graph' | 'report') => void }) {
+  const { subject, verdict } = report
+  const showGraph = view !== 'report'
+  return (
+    <div className={showGraph ? 'workspace fill' : 'workspace'}>
+      <header className="case-head">
+        {banner && report.provenance === 'sample' && <p className="sample-line">Sample data. This package, its accounts and these runs are made up.</p>}
+        <div className="case-title">
+          <VerdictTag verdict={verdict.status} />
+          <div><h1>{verdict.headline}</h1><p>{subject.name}, {subject.baseline} to {subject.candidate}. {VERDICT_TEXT[verdict.status]}</p></div>
+        </div>
+        <div className="case-bar">
+          <div className="tabs" role="group" aria-label="View">
+            <button type="button" aria-pressed={showGraph} onClick={() => onView?.('graph')}><Waypoints />Graph</button>
+            <button type="button" aria-pressed={!showGraph} onClick={() => onView?.('report')}><FileText />Report</button>
+          </div>
+          <div className="button-row">{actions}<button type="button" className="button small" onClick={() => download(report)}><Download />Download report</button></div>
+        </div>
+      </header>
+      {showGraph ? <GraphView report={report} /> : <Document report={report} />}
+    </div>
+  )
+}
+
+const Toggle = ({ title, id, children }: { title: string; id: string; children: ReactNode }) => (
+  <details className="block" open id={id}><summary><h2>{title}</h2></summary><div className="block-body">{children}</div></details>
+)
+
+export function Document({ report }: { report: Report }) {
   const { subject, verdict, attribution: cause, narrative } = report
+  const [removed, setRemoved] = useState(false)
   const fresh = report.behaviors.filter((b) => isNew(report, b.id))
+  const lines = `lines ${cause.startLine} to ${cause.endLine}`
+
+  // A link to evidence has to work even when that block is closed.
+  useEffect(() => {
+    const reveal = () => {
+      const target = location.hash.startsWith('#') && document.getElementById(decodeURIComponent(location.hash.slice(1)))
+      const block = target && target.closest('details')
+      if (block && !block.open) { block.open = true; target.scrollIntoView() }
+    }
+    reveal()
+    addEventListener('hashchange', reveal)
+    return () => removeEventListener('hashchange', reveal)
+  }, [])
 
   return (
-    <div className="investigation">
-      {banner && report.provenance === 'sample' && (
-        <p className="sample-banner"><span className="wrap">Sample data. This package, its accounts and these runs are made up to show how a report looks.</span></p>
-      )}
-      <section className="wrap verdict">
-        <p className="subject">{subject.name}, {subject.baseline} to {subject.candidate} ({subject.ecosystem})</p>
-        <h1>{verdict.headline}</h1>
-        <div className="verdict-call">
-          <strong className={`stamp ${verdict.status.toLowerCase()}`}>{verdict.status}</strong>
-          <span>{VERDICT_TEXT[verdict.status]}</span>
-        </div>
-        <ul className="reasons">{verdict.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
-        <div className="button-row">
-          {actions}
-          <button type="button" className="button" onClick={() => download(report)}>Download report</button>
-        </div>
-        <nav className="jump" aria-label="In this report">
-          <a href="#changed">What changed</a><a href="#cause">Cause</a><a href="#history">History</a>
-          <a href="#connections">Connections</a><a href="#next">What to do</a><a href="#evidence">Evidence</a>
-        </nav>
-      </section>
+    <article className="document">
+      <dl className="props">
+        <div><dt>Verdict</dt><dd><VerdictTag verdict={verdict.status} /></dd></div>
+        <div><dt>Package</dt><dd>{subject.name} ({subject.ecosystem})</dd></div>
+        <div><dt>Trusted version</dt><dd>{subject.baseline}</dd></div>
+        <div><dt>New version</dt><dd>{subject.candidate}</dd></div>
+        <div><dt>Report created</dt><dd>{day(report.generatedAt)}</dd></div>
+      </dl>
+      <ul className="reasons">{verdict.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
 
-      <section className="wrap band-section" id="changed">
-        <h2>What changed</h2>
-        <Gel report={report} />
+      <Toggle title="What changed" id="changed">
+        <Matrix report={report} removed={removed} />
         {fresh.length ? (
-          <dl className="notes">
-            {fresh.map((b) => (
-              <div key={b.id}><dt>{b.label}</dt><dd>{b.detail} <Cite report={report} id={b.evidenceId} /></dd></div>
-            ))}
-          </dl>
-        ) : (
-          <p className="nothing-new">No behavior was seen only in {subject.candidate}. That covers these runs, and does not mean the package is safe.</p>
-        )}
-      </section>
+          <dl className="notes">{fresh.map((b) => <div key={b.id}><dt>{b.label}</dt><dd>{b.detail} <Cite report={report} id={b.evidenceId} /></dd></div>)}</dl>
+        ) : <p className="callout">No behavior was seen only in {subject.candidate}. That covers these runs, and does not mean the package is safe.</p>}
+      </Toggle>
 
-      <section className="wrap band-section split" id="cause">
-        <div>
-          <h2>{CAUSE_TITLE[cause.status]}</h2>
-          <p>{cause.summary}</p>
-          {cause.evidenceId && <p><Cite report={report} id={cause.evidenceId} /></p>}
-        </div>
-        {cause.patch.length > 0 && (
-          <figure className="patch">
-            <figcaption>{cause.file ?? 'Changed lines'}</figcaption>
-            <pre tabIndex={0}>
-              {cause.patch.map((l, i) => (
-                <code key={i} className={l.type}>
-                  <span className="line-no">{l.line}</span>
-                  <span className="sign">{{ add: '+', remove: '-', context: ' ' }[l.type]}</span>
-                  {l.text + '\n'}
-                </code>
-              ))}
-            </pre>
-          </figure>
-        )}
-      </section>
+      <Toggle title={CAUSE_TITLE[cause.status]} id="cause">
+        <p>{cause.summary} {cause.evidenceId && <Cite report={report} id={cause.evidenceId} />}</p>
+        {cause.patch.length > 0 && <Patch cause={cause} removed={removed} />}
+        {canRemoveChange(report) && <button type="button" className="button primary" aria-pressed={removed} onClick={() => setRemoved(!removed)}>{removed ? `Put ${lines} back` : `Remove ${lines} of ${cause.file}`}</button>}
+      </Toggle>
 
-      <section className="wrap band-section split" id="history">
-        <h2>{fresh.length ? 'How it got in' : 'History'}</h2>
+      <Toggle title="History" id="history">
         <ol className="timeline">
           {report.timeline.map((t, i) => (
-            <li key={i} className={t.firstSuspicious ? 'first' : undefined}>
-              <time dateTime={t.at}>{day(t.at)}</time>
-              <h3>{t.title}</h3>
+            <li key={i} className={t.firstSuspicious ? 'hot' : undefined}>
+              <time dateTime={t.at}>{day(t.at)}</time><h3>{t.title}</h3>
               <p>{t.detail} <Cite report={report} id={t.evidenceId} /></p>
               {t.firstSuspicious && <p className="new-tag">Earliest version tested that shows the new behavior</p>}
             </li>
           ))}
         </ol>
-      </section>
-
-      <section className="wrap band-section" id="connections">
-        <h2>How the evidence connects</h2>
-        <Graph report={report} />
-      </section>
+      </Toggle>
 
       {report.contributorSignals.length > 0 && (
-        <section className="wrap band-section split">
-          <div>
-            <h2>Contributor activity</h2>
-            <p>Context only. These signals did not affect the verdict, and unusual activity is often harmless.</p>
-          </div>
-          <dl className="signals">
-            {report.contributorSignals.map((s) => (
-              <div key={s.title}>
-                <dt>{s.title}</dt>
-                <dd>This time: {s.observed}</dd>
-                <dd>Before: {s.usual}</dd>
-                <dd><Cite report={report} id={s.evidenceId} /></dd>
-              </div>
-            ))}
-          </dl>
-        </section>
+        <Toggle title="Contributor activity" id="contributors">
+          <p>Context only. These signals did not affect the verdict, and unusual activity is often harmless.</p>
+          <div className="scroll-x" tabIndex={0} role="group" aria-label="Contributor activity"><table className="database">
+            <thead><tr><th scope="col">Signal</th><th scope="col">This time</th><th scope="col">Before</th><th scope="col">Source</th></tr></thead>
+            <tbody>{report.contributorSignals.map((s) => <tr key={s.title}><th scope="row">{s.title}</th><td>{s.observed}</td><td>{s.usual}</td><td><Cite report={report} id={s.evidenceId} /></td></tr>)}</tbody>
+          </table></div>
+        </Toggle>
       )}
 
       {narrative && (
-        <section className="wrap band-section split">
-          <div>
-            <h2>Possible explanation</h2>
-            <p>Written by AI. It is a hypothesis and did not affect the verdict.</p>
-          </div>
-          <div className="ai">
+        <Toggle title="Possible explanation" id="explanation">
+          <div className="callout ai">
+            <p><strong>Written by AI.</strong> It is a hypothesis and did not affect the verdict.</p>
             <p>{narrative.text}</p>
-            <p className="ai-meta">
-              Model: {narrative.model}. Based on:{' '}
-              {narrative.evidenceIds.map((id, i) => <span key={id}>{i > 0 && ', '}<Cite report={report} id={id} /></span>)}
-            </p>
+            <p className="quiet">Model: {narrative.model}. Based on: {narrative.evidenceIds.map((id, i) => <span key={id}>{i > 0 && ', '}<Cite report={report} id={id} /></span>)}</p>
           </div>
-        </section>
+        </Toggle>
       )}
 
-      <section className="wrap band-section split" id="next">
-        <h2>What to do</h2>
-        <ul className="plain">{report.remediation.map((r) => <li key={r.action}><strong>{r.action}.</strong> {r.why}</li>)}</ul>
-      </section>
-      <section className="wrap band-section split">
-        <h2>What this didn't cover</h2>
-        <ul className="plain">{report.limits.map((l) => <li key={l}>{l}</li>)}</ul>
-      </section>
-      <section className="wrap band-section split" id="evidence">
-        <h2>Evidence</h2>
+      <Toggle title="What to do" id="next"><ul className="plain">{report.remediation.map((r) => <li key={r.action}><strong>{r.action}.</strong> {r.why}</li>)}</ul></Toggle>
+      <Toggle title="What this didn't cover" id="limits"><ul className="plain">{report.limits.map((l) => <li key={l}>{l}</li>)}</ul></Toggle>
+      <Toggle title="Evidence" id="evidence">
         <ul className="plain evidence">
           {report.evidence.map((e) => {
             const url = safeUrl(e.url)
-            return (
-              <li key={e.id} id={`evidence-${e.id}`}>
-                <strong>{e.title}.</strong> {e.detail}
-                <code>{url ? <a href={url} rel="noreferrer">{e.source}</a> : e.source}</code>
-              </li>
-            )
+            return <li key={e.id} id={`evidence-${e.id}`}><strong>{e.title}.</strong> {e.detail}<code>{url ? <a href={url} rel="noreferrer">{e.source}</a> : e.source}</code></li>
           })}
         </ul>
-      </section>
-      <footer className="wrap"><p>Report created {day(report.generatedAt)}.</p></footer>
-    </div>
+      </Toggle>
+    </article>
   )
 }

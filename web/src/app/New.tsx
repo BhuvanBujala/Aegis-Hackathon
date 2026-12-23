@@ -81,7 +81,7 @@ export function New({ query }: { query: Query }) {
   )
 
   return (
-    <div className="wrap page split">
+    <div className="page">
       <div>
         <h1>New investigation</h1>
         <p>Compare a version you trust with the update you're thinking of installing.</p>

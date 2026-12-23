@@ -14,17 +14,16 @@ const STAGE_TEXT: Record<Stage, string> = {
   report: 'Writing the report',
 }
 
-export function InvestigationView({ id }: { id: string }) {
-  const backend = useBackend()
+export function InvestigationView({ id, view, onView }: { id: string; view?: string; onView: (view: 'graph' | 'report') => void }) {
   const { investigation: i, error, retry } = useInvestigation(id)
-  if (!i) return <div className="wrap page">{error ? <><h1>Investigation not available</h1><Failure message={error} onRetry={retry} /></> : <Loading what="the investigation" />}</div>
+  if (!i) return <div className="page">{error ? <><h1>Investigation not available</h1><Failure message={error} onRetry={retry} /></> : <Loading what="the investigation" />}</div>
 
   const again = { page: 'new', repository: i.repository, baseline: i.baseline, candidate: i.candidate }
   if (i.status === 'done' && i.report)
-    return <ReportView report={i.report} banner={backend.kind !== 'sample'} actions={<Link className="button" to={again}>Run again</Link>} />
+    return <ReportView report={i.report} banner view={view} onView={onView} actions={<Link className="button small" to={again}>Run again</Link>} />
 
   return (
-    <div className="wrap page">
+    <div className="page">
       <p className="subject">{i.repository}, {i.baseline} to {i.candidate}</p>
       {isActive(i.status) && i.progress ? <Running investigation={i} connectionError={error} onCancelled={retry} /> : (
         <>
@@ -59,8 +58,8 @@ function Running({ investigation: i, connectionError, onCancelled }: { investiga
       <div className="plate-row">
         <dt>{label}</dt>
         <dd>
-          <span className="lanes" aria-hidden="true">
-            {Array.from({ length: total }, (_, n) => <i key={n} className={`${n < done ? 'band on' : 'band'}`} />)}
+          <span className="cells" aria-hidden="true">
+            {Array.from({ length: total }, (_, n) => <i key={n} className={n < done ? 'on' : undefined} />)}
           </span>
           <span className="count">{done} of {total} runs</span>
         </dd>

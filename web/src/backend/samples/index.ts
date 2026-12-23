@@ -33,7 +33,6 @@ function build(s: Spec): Report {
       behaviorIds: s.behaviors.filter((b) => (b[key] ?? []).includes(n)).map((b) => b.id),
     }))
   const suspicious = s.behaviors.some((b) => b.suspicious)
-  const shared = s.behaviors.find((b) => !b.suspicious)!
   return parseReport({
     schemaVersion: '0.1',
     provenance: 'sample',
@@ -59,20 +58,18 @@ function build(s: Spec): Report {
     graph: {
       nodes: [
         { id: 'account', type: 'account', label: s.commit.account, evidenceId: 'commit' },
-        { id: 'commit', type: 'commit', label: s.commit.sha, evidenceId: 'commit' },
-        { id: 'file', type: 'file', label: s.commit.file, evidenceId: 'commit' },
+        { id: 'commit', type: 'commit', label: s.commit.sha, evidenceId: 'commit', suspicious: s.attribution.status === 'isolated' },
+        { id: 'file', type: 'file', label: s.commit.file, evidenceId: 'commit', suspicious: s.attribution.status === 'isolated' },
         { id: 'old', type: 'version', label: s.baseline, evidenceId: 'release-old' },
-        { id: 'new', type: 'version', label: s.candidate, evidenceId: 'release-new' },
-        { id: 'normal', type: 'behavior', label: 'Normal install', evidenceId: 'runs-old' },
-        ...s.behaviors.filter((b) => b.suspicious).map((b) => ({ id: b.id, type: 'behavior', label: b.label, evidenceId: 'runs-new', suspicious: true })),
+        { id: 'new', type: 'version', label: s.candidate, evidenceId: 'release-new', suspicious },
+        ...s.behaviors.map((b) => ({ id: b.id, type: 'behavior', label: b.label, evidenceId: b.old.length ? 'runs-old' : 'runs-new', suspicious: !!b.suspicious, behaviorId: b.id })),
       ],
       edges: [
         { from: 'account', to: 'commit', label: 'wrote', evidenceId: 'commit' },
         { from: 'commit', to: 'file', label: 'changed', evidenceId: 'commit' },
         { from: 'file', to: 'new', label: 'shipped in', evidenceId: 'release-new' },
-        { from: 'old', to: 'normal', label: `showed (${shared.label.toLowerCase()})`, evidenceId: 'runs-old' },
-        { from: 'new', to: 'normal', label: `showed (${shared.label.toLowerCase()})`, evidenceId: 'runs-new' },
-        ...s.behaviors.filter((b) => b.suspicious).map((b) => ({ from: 'new', to: b.id, label: 'showed', evidenceId: 'runs-new' })),
+        ...s.behaviors.filter((b) => b.old.length).map((b) => ({ from: 'old', to: b.id, label: 'showed', evidenceId: 'runs-old' })),
+        ...s.behaviors.filter((b) => b.new.length).map((b) => ({ from: 'new', to: b.id, label: 'showed', evidenceId: 'runs-new' })),
       ],
     },
     contributorSignals: (s.signals ?? []).map((x) => ({ ...x, evidenceId: 'commit' })),

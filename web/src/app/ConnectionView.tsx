@@ -27,7 +27,7 @@ export function ConnectionView({ connection, onChange }: { connection: Connectio
   }
 
   return (
-    <div className="wrap page split">
+    <div className="page">
       <div>
         <h1>Connection</h1>
         <p>Choose where investigations come from. This is saved in this browser only.</p>

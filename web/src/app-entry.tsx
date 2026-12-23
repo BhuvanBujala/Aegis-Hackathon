@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import '@fontsource-variable/archivo/wdth.css'
+import '@fontsource-variable/anybody/wdth.css'
+import '@fontsource-variable/special-gothic/wdth.css'
 import './style.css'
 import { App } from './app/App'
 
