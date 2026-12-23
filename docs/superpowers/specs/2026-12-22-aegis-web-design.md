@@ -11,7 +11,7 @@ the evidence is. The engine does not exist yet, so the site also fixes the
 `report.json`. Aegis is the product; Sleeper is its behavioral testing engine.
 The example is a Python package update.
 
-**Non-goals.** Scanning a pasted repo URL, accounts, a backend, history.
+**Non-goals.** Accounts, and any backend code.
 
 **Must never happen.** Sample data passing for a real result; "nothing found"
 reading as "safe"; AI-written text looking like measured evidence; contributor
@@ -30,3 +30,15 @@ Coomassie blue; magenta is reserved for new behavior. One typeface, Archivo,
 using its width axis.
 
 **Left to the builder.** Copy, spacing, graph layout, sample package details.
+
+## Update, 2026-12-22: full app and backend adapters
+
+Requested: a complete frontend, with adapters so the backend is connected separately.
+
+- **App** at `web/app/`: investigation list, new investigation, live progress,
+  report, benchmark, connection settings, and opening a report file.
+- **Adapters** in `web/src/backend/`: one `Backend` interface, with sample and HTTP
+  versions that pass the same tests. `web/API.md` is the contract for the server.
+- **Rules:** sample mode refuses real repositories, a failing backend never falls
+  back to sample data, and every response is checked before it is shown.
+- Pages live in the query string, so any static host works without setup.

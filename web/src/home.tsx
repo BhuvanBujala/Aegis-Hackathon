@@ -1,25 +1,22 @@
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/archivo/wdth.css'
 import './style.css'
 import { Gel } from './Gel'
 import { Header } from './Header'
-import { loadReport, type Report } from './report'
+import { SAMPLES } from './backend/samples'
+
+const { id, report } = SAMPLES[0]
+const example = `./app/?investigation=${id}`
 
 function Home() {
-  const [report, setReport] = useState<Report>()
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    loadReport('./report.json').then(setReport, () => setFailed(true))
-  }, [])
-
   return (
     <>
       <Header home="./">
         <nav aria-label="Main">
           <a href="#how">How it works</a>
           <a href="#limits">Limits</a>
-          <a href="./investigation/">Example</a>
+          <a href="./app/">Open Aegis</a>
         </nav>
       </Header>
       <main>
@@ -30,19 +27,14 @@ function Home() {
               Aegis installs the old and new versions of an open-source package side by side, many times
               over. It shows you what the new one started doing, and which lines are responsible.
             </p>
-            <a className="button primary" href="./investigation/">Open the example investigation</a>
+            <a className="button primary" href={example}>Open the example investigation</a>
           </div>
           <div className="hero-gel">
-            {report && (
-              <>
-                <p className="sample-note">
-                  Sample data: a made-up Python package, {report.subject.name}, updated from{' '}
-                  {report.subject.baseline} to {report.subject.candidate}.
-                </p>
-                <Gel report={report} />
-              </>
-            )}
-            {failed && <p>The example could not be loaded. Reload the page to try again.</p>}
+            <p className="sample-note">
+              Sample data: a made-up Python package, {report.subject.name}, updated from{' '}
+              {report.subject.baseline} to {report.subject.candidate}.
+            </p>
+            <Gel report={report} />
           </div>
         </section>
 
@@ -91,7 +83,7 @@ function Home() {
         </section>
       </main>
       <footer className="wrap">
-        <p>Aegis is a hackathon prototype. This page describes the intended design, and the example uses sample data until the testing engine, Sleeper, is connected.</p>
+        <p>Aegis is a hackathon prototype. This page describes the intended design, and its investigations are sample data until the testing engine, Sleeper, is connected.</p>
       </footer>
     </>
   )

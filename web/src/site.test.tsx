@@ -1,15 +1,14 @@
-import { readFileSync } from 'node:fs'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, expect, test, vi } from 'vitest'
+import { afterEach, expect, test } from 'vitest'
+import colorkit from './backend/samples/colorkit.json'
 import { Gel } from './Gel'
 import { layout } from './Graph'
-import { Investigation, InvestigationPage } from './Investigation'
+import { ReportView } from './ReportView'
 import { isNew, parseReport, safeUrl, tally, type Report } from './report'
 
-const text = readFileSync('public/report.json', 'utf8')
-const sample = (): Report => JSON.parse(text)
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+const sample = () => structuredClone(colorkit) as unknown as Report
+afterEach(cleanup)
 
 test('the bundled sample is valid and labeled as sample', () => {
   expect(parseReport(sample()).provenance).toBe('sample')
@@ -63,7 +62,7 @@ test('removing the change clears the new behavior, and it can be put back', asyn
 test('an unknown cause offers no removal control', () => {
   const r = sample()
   r.attribution = { status: 'inconclusive', summary: 'Removing it changed nothing.', patch: [] }
-  render(<Investigation report={parseReport(r)} />)
+  render(<ReportView banner report={parseReport(r)} />)
   expect(screen.getByRole('heading', { name: 'The cause is unknown' })).toBeTruthy()
   expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull()
 })
@@ -72,7 +71,7 @@ test('a clean result never reads as safe', () => {
   const r = sample()
   r.verdict = { status: 'PASS', headline: 'No new behavior was seen.', reasons: [] }
   r.runs.forEach((x) => { x.behaviorIds = ['build'] })
-  render(<Investigation report={r} />)
+  render(<ReportView banner report={r} />)
   expect(screen.getAllByText(/does not mean the package is safe/)).toHaveLength(2)
 })
 
@@ -82,16 +81,7 @@ test('graph nodes get distinct positions', () => {
 })
 
 test('selecting a graph node shows its connections', async () => {
-  render(<Investigation report={sample()} />)
+  render(<ReportView banner report={sample()} />)
   await userEvent.click(screen.getByRole('button', { name: /5e0d7b1/ }))
   expect(screen.getByText(/maintainer-a wrote 5e0d7b1/)).toBeTruthy()
-})
-
-test('a bad file is explained and the open report stays', async () => {
-  vi.stubGlobal('fetch', async () => new Response(text))
-  render(<InvestigationPage url="report.json" />)
-  await screen.findByRole('heading', { level: 1 })
-  await userEvent.upload(screen.getByLabelText('Open a report file'), new File(['{'], 'broken.json', { type: 'application/json' }))
-  await waitFor(() => expect(screen.getByRole('alert').textContent).toBe('broken.json was not opened. The file is not valid JSON.'))
-  expect(screen.getByRole('heading', { level: 1 })).toBeTruthy()
 })

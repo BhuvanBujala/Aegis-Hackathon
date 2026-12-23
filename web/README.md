@@ -1,6 +1,9 @@
 # Aegis web
 
-A static site: a landing page (`/`) and an investigation page (`/investigation/`).
+A static site: a landing page (`/`) and the app (`/app/`), where you start, follow
+and read investigations.
+
+The site has no backend code. It reaches one through an adapter: see [API.md](API.md).
 
 ```bash
 npm install
@@ -9,12 +12,12 @@ npm test
 npm run build    # output in dist/, works on any static host
 ```
 
-## Connecting the engine
+## The report format
 
-The site displays one file, `public/report.json`. Replace it with real engine
-output, or use "Open a report file" on the investigation page (the file stays in
-your browser). The format is typed and checked in `src/report.ts`; a bad report
-is rejected with the name of the first wrong field.
+A finished investigation carries one report. It is typed and checked in
+`src/report.ts`, and `src/backend/samples/colorkit.json` is a full example. A bad
+report is refused with the name of the first wrong field. To test one without a
+backend, use "Open a report file" in the app. The file stays in your browser.
 
 | Field | What the engine writes |
 | --- | --- |
@@ -28,4 +31,4 @@ is rejected with the name of the first wrong field.
 | `contributorSignals` | Context only. Never use these for the verdict. |
 | `narrative` | AI-written explanation, or `null`. Always shown as a hypothesis. |
 
-The current `report.json` is made up. No package was run to produce it.
+Everything in `src/backend/samples/` is made up. No package was run to produce it.

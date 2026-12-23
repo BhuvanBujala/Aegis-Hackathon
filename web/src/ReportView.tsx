@@ -1,9 +1,8 @@
-import { useEffect, useState, type ChangeEvent } from 'react'
+import type { ReactNode } from 'react'
 import { Cite } from './Cite'
 import { Gel } from './Gel'
 import { Graph } from './Graph'
-import { Header } from './Header'
-import { isNew, loadReport, parseReport, ReportError, safeUrl, type Report } from './report'
+import { isNew, safeUrl, type Report } from './report'
 
 const VERDICT_TEXT = {
   PASS: 'No rule was triggered. This does not mean the package is safe.',
@@ -19,50 +18,22 @@ const CAUSE_TITLE = {
 
 const day = (iso: string) =>
   new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) + ' UTC'
-const explain = (e: unknown) =>
-  e instanceof ReportError ? e.message : e instanceof SyntaxError ? 'The file is not valid JSON.' : 'The report could not be read.'
-
-export function InvestigationPage({ url }: { url: string }) {
-  const [report, setReport] = useState<Report>()
-  const [error, setError] = useState<string>()
-  useEffect(() => {
-    loadReport(url).then(setReport, (e) => setError(explain(e)))
-  }, [url])
-
-  const open = async (event: ChangeEvent<HTMLInputElement>) => {
-    const input = event.target
-    const file = input.files?.[0]
-    if (!file) return
-    try {
-      setReport(parseReport(JSON.parse(await file.text())))
-      setError(undefined)
-    } catch (e) {
-      setError(`${file.name} was not opened. ${explain(e)}`)
-    }
-    input.value = ''
-  }
-
-  return (
-    <>
-      <Header home="../">
-        <label className="button file">
-          Open a report file
-          <input type="file" accept=".json,application/json" onChange={open} />
-        </label>
-      </Header>
-      {error && <p className="error wrap" role="alert">{error}</p>}
-      {report ? <Investigation key={report.generatedAt + report.subject.name} report={report} /> : !error && <p className="wrap">Loading the report</p>}
-    </>
-  )
+function download(report: Report) {
+  const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
+  const link = document.createElement('a')
+  link.href = url
+  link.download = `aegis-${report.subject.name}-${report.subject.candidate}.json`.replace(/[^\w.-]+/g, '_')
+  link.click()
+  URL.revokeObjectURL(url)
 }
 
-export function Investigation({ report }: { report: Report }) {
+export function ReportView({ report, banner, actions }: { report: Report; banner: boolean; actions?: ReactNode }) {
   const { subject, verdict, attribution: cause, narrative } = report
   const fresh = report.behaviors.filter((b) => isNew(report, b.id))
 
   return (
-    <main className="investigation">
-      {report.provenance === 'sample' && (
+    <div className="investigation">
+      {banner && report.provenance === 'sample' && (
         <p className="sample-banner"><span className="wrap">Sample data. This package, its accounts and these runs are made up to show how a report looks.</span></p>
       )}
       <section className="wrap verdict">
@@ -73,9 +44,17 @@ export function Investigation({ report }: { report: Report }) {
           <span>{VERDICT_TEXT[verdict.status]}</span>
         </div>
         <ul className="reasons">{verdict.reasons.map((r) => <li key={r}>{r}</li>)}</ul>
+        <div className="button-row">
+          {actions}
+          <button type="button" className="button" onClick={() => download(report)}>Download report</button>
+        </div>
+        <nav className="jump" aria-label="In this report">
+          <a href="#changed">What changed</a><a href="#cause">Cause</a><a href="#history">History</a>
+          <a href="#connections">Connections</a><a href="#next">What to do</a><a href="#evidence">Evidence</a>
+        </nav>
       </section>
 
-      <section className="wrap band-section">
+      <section className="wrap band-section" id="changed">
         <h2>What changed</h2>
         <Gel report={report} />
         {fresh.length ? (
@@ -89,7 +68,7 @@ export function Investigation({ report }: { report: Report }) {
         )}
       </section>
 
-      <section className="wrap band-section split">
+      <section className="wrap band-section split" id="cause">
         <div>
           <h2>{CAUSE_TITLE[cause.status]}</h2>
           <p>{cause.summary}</p>
@@ -111,8 +90,8 @@ export function Investigation({ report }: { report: Report }) {
         )}
       </section>
 
-      <section className="wrap band-section split">
-        <h2>How it got in</h2>
+      <section className="wrap band-section split" id="history">
+        <h2>{fresh.length ? 'How it got in' : 'History'}</h2>
         <ol className="timeline">
           {report.timeline.map((t, i) => (
             <li key={i} className={t.firstSuspicious ? 'first' : undefined}>
@@ -125,7 +104,7 @@ export function Investigation({ report }: { report: Report }) {
         </ol>
       </section>
 
-      <section className="wrap band-section">
+      <section className="wrap band-section" id="connections">
         <h2>How the evidence connects</h2>
         <Graph report={report} />
       </section>
@@ -165,7 +144,7 @@ export function Investigation({ report }: { report: Report }) {
         </section>
       )}
 
-      <section className="wrap band-section split">
+      <section className="wrap band-section split" id="next">
         <h2>What to do</h2>
         <ul className="plain">{report.remediation.map((r) => <li key={r.action}><strong>{r.action}.</strong> {r.why}</li>)}</ul>
       </section>
@@ -173,7 +152,7 @@ export function Investigation({ report }: { report: Report }) {
         <h2>What this didn't cover</h2>
         <ul className="plain">{report.limits.map((l) => <li key={l}>{l}</li>)}</ul>
       </section>
-      <section className="wrap band-section split">
+      <section className="wrap band-section split" id="evidence">
         <h2>Evidence</h2>
         <ul className="plain evidence">
           {report.evidence.map((e) => {
@@ -188,6 +167,6 @@ export function Investigation({ report }: { report: Report }) {
         </ul>
       </section>
       <footer className="wrap"><p>Report created {day(report.generatedAt)}.</p></footer>
-    </main>
+    </div>
   )
 }

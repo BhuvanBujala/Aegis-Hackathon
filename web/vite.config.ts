@@ -7,6 +7,6 @@ const page = (path: string) => fileURLToPath(new URL(path, import.meta.url))
 export default defineConfig({
   base: './',
   plugins: [react()],
-  build: { rollupOptions: { input: { home: page('index.html'), investigation: page('investigation/index.html') } } },
+  build: { rollupOptions: { input: { home: page('index.html'), app: page('app/index.html') } } },
   test: { environment: 'jsdom', globals: true },
 })

@@ -1,6 +1,10 @@
 // The report.json format. The engine writes it; this site only displays it.
 // See web/README.md for a description of each field.
 
+import { date, fail, list, obj, oneOf, ReportError, stringList, strings, type Obj } from './validate'
+
+export { ReportError }
+
 export const VERDICTS = ['PASS', 'REVIEW', 'BLOCK', 'INCONCLUSIVE'] as const
 export type Verdict = (typeof VERDICTS)[number]
 export const VARIANTS = ['baseline', 'candidate', 'ablated'] as const
@@ -78,28 +82,6 @@ export interface Report {
   narrative: { text: string; model: string; evidenceIds: string[] } | null
   remediation: { action: string; why: string }[]
   limits: string[]
-}
-
-export class ReportError extends Error {}
-
-type Obj = Record<string, unknown>
-
-const fail = (path: string, expected: string): never => {
-  throw new ReportError(`${path} should be ${expected}.`)
-}
-const obj = (v: unknown, path: string): Obj =>
-  v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Obj) : fail(path, 'an object')
-const list = (v: unknown, path: string): unknown[] => (Array.isArray(v) ? v : fail(path, 'a list'))
-const strings = (o: Obj, keys: string[], path: string) => {
-  for (const k of keys) if (typeof o[k] !== 'string') fail(`${path}.${k}`, 'text')
-}
-const oneOf = (v: unknown, options: readonly string[], path: string) => {
-  if (!options.includes(v as string)) fail(path, `one of ${options.join(', ')}`)
-}
-const stringList = (v: unknown, path: string) =>
-  list(v, path).forEach((s, i) => typeof s === 'string' || fail(`${path}[${i}]`, 'text'))
-const date = (v: unknown, path: string) => {
-  if (typeof v !== 'string' || Number.isNaN(Date.parse(v))) fail(path, 'a date')
 }
 
 /** Checks an untrusted report. Throws ReportError naming the first bad field. */
@@ -224,10 +206,4 @@ export function safeUrl(url: string | undefined) {
   } catch {
     return undefined
   }
-}
-
-export async function loadReport(url: string): Promise<Report> {
-  const res = await fetch(url)
-  if (!res.ok) throw new ReportError(`The report could not be loaded (HTTP ${res.status}).`)
-  return parseReport(await res.json())
 }
