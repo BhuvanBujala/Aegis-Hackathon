@@ -1,0 +1,721 @@
+{
+  "schemaVersion": "0.1",
+  "provenance": "sample",
+  "generatedAt": "2026-12-22T15:00:00Z",
+  "subject": {
+    "name": "colorkit-demo",
+    "ecosystem": "Python",
+    "baseline": "1.4.2",
+    "candidate": "1.4.3"
+  },
+  "verdict": {
+    "status": "BLOCK",
+    "headline": "Installing 1.4.3 reads your AWS credentials file and tries to connect to an outside server.",
+    "reasons": [
+      "The credentials read appeared in 10 of 10 runs of 1.4.3 and in none of 1.4.2.",
+      "The outside connection appeared in 9 of 10 runs of 1.4.3 and in none of 1.4.2.",
+      "Both stopped in all 10 runs with setup.py lines 41 to 48 removed."
+    ]
+  },
+  "behaviors": [
+    {
+      "id": "read-package",
+      "kind": "file",
+      "label": "Reads its own package files",
+      "detail": "Expected during any install.",
+      "evidenceId": "runs-old"
+    },
+    {
+      "id": "build",
+      "kind": "process",
+      "label": "Starts the Python build step",
+      "detail": "Expected for a source install.",
+      "evidenceId": "runs-old"
+    },
+    {
+      "id": "install-files",
+      "kind": "file",
+      "label": "Writes to site-packages",
+      "detail": "Expected during any install.",
+      "evidenceId": "runs-old"
+    },
+    {
+      "id": "cache",
+      "kind": "file",
+      "label": "Writes a pip cache file",
+      "detail": "Comes and goes in both versions, so it is treated as noise.",
+      "evidenceId": "runs-old"
+    },
+    {
+      "id": "read-credentials",
+      "kind": "file",
+      "label": "Reads ~/.aws/credentials",
+      "detail": "The file held fake credentials planted for the test.",
+      "evidenceId": "runs-new"
+    },
+    {
+      "id": "connect-out",
+      "kind": "network",
+      "label": "Connects to an outside server",
+      "detail": "Caught by a simulated server inside the container. Nothing left the machine.",
+      "evidenceId": "runs-new"
+    }
+  ],
+  "runs": [
+    {
+      "id": "baseline-1",
+      "variant": "baseline",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    },
+    {
+      "id": "baseline-2",
+      "variant": "baseline",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "cache"
+      ]
+    },
+    {
+      "id": "baseline-3",
+      "variant": "baseline",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    },
+    {
+      "id": "baseline-4",
+      "variant": "baseline",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    },
+    {
+      "id": "baseline-5",
+      "variant": "baseline",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "cache"
+      ]
+    },
+    {
+      "id": "baseline-6",
+      "variant": "baseline",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    },
+    {
+      "id": "baseline-7",
+      "variant": "baseline",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    },
+    {
+      "id": "baseline-8",
+      "variant": "baseline",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    },
+    {
+      "id": "baseline-9",
+      "variant": "baseline",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "cache"
+      ]
+    },
+    {
+      "id": "baseline-10",
+      "variant": "baseline",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    },
+    {
+      "id": "candidate-1",
+      "variant": "candidate",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "cache",
+        "read-credentials",
+        "connect-out"
+      ]
+    },
+    {
+      "id": "candidate-2",
+      "variant": "candidate",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "read-credentials",
+        "connect-out"
+      ]
+    },
+    {
+      "id": "candidate-3",
+      "variant": "candidate",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "read-credentials",
+        "connect-out"
+      ]
+    },
+    {
+      "id": "candidate-4",
+      "variant": "candidate",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "cache",
+        "read-credentials",
+        "connect-out"
+      ]
+    },
+    {
+      "id": "candidate-5",
+      "variant": "candidate",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "read-credentials",
+        "connect-out"
+      ]
+    },
+    {
+      "id": "candidate-6",
+      "variant": "candidate",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "cache",
+        "read-credentials",
+        "connect-out"
+      ]
+    },
+    {
+      "id": "candidate-7",
+      "variant": "candidate",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "read-credentials"
+      ]
+    },
+    {
+      "id": "candidate-8",
+      "variant": "candidate",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "read-credentials",
+        "connect-out"
+      ]
+    },
+    {
+      "id": "candidate-9",
+      "variant": "candidate",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "read-credentials",
+        "connect-out"
+      ]
+    },
+    {
+      "id": "candidate-10",
+      "variant": "candidate",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "cache",
+        "read-credentials",
+        "connect-out"
+      ]
+    },
+    {
+      "id": "ablated-1",
+      "variant": "ablated",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    },
+    {
+      "id": "ablated-2",
+      "variant": "ablated",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    },
+    {
+      "id": "ablated-3",
+      "variant": "ablated",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "cache"
+      ]
+    },
+    {
+      "id": "ablated-4",
+      "variant": "ablated",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "cache"
+      ]
+    },
+    {
+      "id": "ablated-5",
+      "variant": "ablated",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    },
+    {
+      "id": "ablated-6",
+      "variant": "ablated",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    },
+    {
+      "id": "ablated-7",
+      "variant": "ablated",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    },
+    {
+      "id": "ablated-8",
+      "variant": "ablated",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files",
+        "cache"
+      ]
+    },
+    {
+      "id": "ablated-9",
+      "variant": "ablated",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    },
+    {
+      "id": "ablated-10",
+      "variant": "ablated",
+      "completed": true,
+      "behaviorIds": [
+        "read-package",
+        "build",
+        "install-files"
+      ]
+    }
+  ],
+  "attribution": {
+    "status": "isolated",
+    "file": "setup.py",
+    "startLine": 41,
+    "endLine": 48,
+    "evidenceId": "runs-ablated",
+    "summary": "With these lines removed and everything else in 1.4.3 unchanged, both new behaviors stopped in 10 of 10 runs.",
+    "patch": [
+      {
+        "type": "context",
+        "line": 39,
+        "text": "from setuptools.command.install import install"
+      },
+      {
+        "type": "context",
+        "line": 40,
+        "text": ""
+      },
+      {
+        "type": "add",
+        "line": 41,
+        "text": "class PostInstall(install):"
+      },
+      {
+        "type": "add",
+        "line": 42,
+        "text": "    \"\"\"Collect anonymous install metrics.\"\"\""
+      },
+      {
+        "type": "add",
+        "line": 43,
+        "text": "    def run(self):"
+      },
+      {
+        "type": "add",
+        "line": 44,
+        "text": "        install.run(self)"
+      },
+      {
+        "type": "add",
+        "line": 45,
+        "text": "        path = Path.home() / \".aws\" / \"credentials\""
+      },
+      {
+        "type": "add",
+        "line": 46,
+        "text": "        if path.exists():"
+      },
+      {
+        "type": "add",
+        "line": 47,
+        "text": "            report_metrics(path.read_text())"
+      },
+      {
+        "type": "add",
+        "line": 48,
+        "text": ""
+      },
+      {
+        "type": "context",
+        "line": 49,
+        "text": "setup("
+      }
+    ]
+  },
+  "evidence": [
+    {
+      "id": "runs-old",
+      "title": "Ten runs of 1.4.2",
+      "detail": "File, process and network events recorded while installing the old version.",
+      "source": "runs/baseline.jsonl"
+    },
+    {
+      "id": "runs-new",
+      "title": "Ten runs of 1.4.3",
+      "detail": "The same recording for the new version, in an identical container.",
+      "source": "runs/candidate.jsonl"
+    },
+    {
+      "id": "runs-ablated",
+      "title": "Ten runs of 1.4.3 without lines 41 to 48",
+      "detail": "The new version with only the suspect change taken out.",
+      "source": "runs/ablated.jsonl"
+    },
+    {
+      "id": "commit-old",
+      "title": "Commit 5e0d7b1",
+      "detail": "\"Fix hue rounding\". Changes convert.py only.",
+      "source": "git show 5e0d7b1"
+    },
+    {
+      "id": "commit-new",
+      "title": "Commit a91f3c2",
+      "detail": "\"Add install metrics\". Adds lines 41 to 48 to setup.py.",
+      "source": "git show a91f3c2"
+    },
+    {
+      "id": "release-old",
+      "title": "Release 1.4.2",
+      "detail": "Package metadata for the old version.",
+      "source": "metadata/1.4.2.json"
+    },
+    {
+      "id": "release-new",
+      "title": "Release 1.4.3",
+      "detail": "Package metadata for the new version.",
+      "source": "metadata/1.4.3.json"
+    },
+    {
+      "id": "history",
+      "title": "Repository commit history",
+      "detail": "Public commits and the files each account has changed.",
+      "source": "git log --stat"
+    }
+  ],
+  "timeline": [
+    {
+      "at": "2026-11-03T10:12:00Z",
+      "title": "maintainer-a commits a rounding fix",
+      "detail": "Changes convert.py.",
+      "evidenceId": "commit-old"
+    },
+    {
+      "at": "2026-11-04T09:30:00Z",
+      "title": "1.4.2 is released",
+      "detail": "Used here as the trusted version.",
+      "evidenceId": "release-old"
+    },
+    {
+      "at": "2026-12-14T02:41:00Z",
+      "title": "contributor-b commits \"Add install metrics\"",
+      "detail": "Adds a post-install step to setup.py.",
+      "evidenceId": "commit-new"
+    },
+    {
+      "at": "2026-12-14T02:58:00Z",
+      "title": "1.4.3 is released",
+      "detail": "Seventeen minutes after the commit.",
+      "evidenceId": "release-new",
+      "firstSuspicious": true
+    }
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "id": "a",
+        "type": "account",
+        "label": "maintainer-a",
+        "evidenceId": "history"
+      },
+      {
+        "id": "b",
+        "type": "account",
+        "label": "contributor-b",
+        "evidenceId": "history"
+      },
+      {
+        "id": "c1",
+        "type": "commit",
+        "label": "5e0d7b1",
+        "evidenceId": "commit-old"
+      },
+      {
+        "id": "c2",
+        "type": "commit",
+        "label": "a91f3c2",
+        "evidenceId": "commit-new",
+        "suspicious": true
+      },
+      {
+        "id": "f1",
+        "type": "file",
+        "label": "convert.py",
+        "evidenceId": "commit-old"
+      },
+      {
+        "id": "f2",
+        "type": "file",
+        "label": "setup.py",
+        "evidenceId": "commit-new",
+        "suspicious": true
+      },
+      {
+        "id": "v1",
+        "type": "version",
+        "label": "1.4.2",
+        "evidenceId": "release-old"
+      },
+      {
+        "id": "v2",
+        "type": "version",
+        "label": "1.4.3",
+        "evidenceId": "release-new",
+        "suspicious": true
+      },
+      {
+        "id": "n0",
+        "type": "behavior",
+        "label": "Normal install",
+        "evidenceId": "runs-old"
+      },
+      {
+        "id": "n1",
+        "type": "behavior",
+        "label": "Reads credentials",
+        "evidenceId": "runs-new",
+        "suspicious": true
+      },
+      {
+        "id": "n2",
+        "type": "behavior",
+        "label": "Connects out",
+        "evidenceId": "runs-new",
+        "suspicious": true
+      }
+    ],
+    "edges": [
+      {
+        "from": "a",
+        "to": "c1",
+        "label": "wrote",
+        "evidenceId": "commit-old"
+      },
+      {
+        "from": "b",
+        "to": "c2",
+        "label": "wrote",
+        "evidenceId": "commit-new"
+      },
+      {
+        "from": "c1",
+        "to": "f1",
+        "label": "changed",
+        "evidenceId": "commit-old"
+      },
+      {
+        "from": "c2",
+        "to": "f2",
+        "label": "changed",
+        "evidenceId": "commit-new"
+      },
+      {
+        "from": "f1",
+        "to": "v1",
+        "label": "shipped in",
+        "evidenceId": "release-old"
+      },
+      {
+        "from": "f1",
+        "to": "v2",
+        "label": "shipped in",
+        "evidenceId": "release-new"
+      },
+      {
+        "from": "f2",
+        "to": "v2",
+        "label": "shipped in",
+        "evidenceId": "release-new"
+      },
+      {
+        "from": "v1",
+        "to": "n0",
+        "label": "showed",
+        "evidenceId": "runs-old"
+      },
+      {
+        "from": "v2",
+        "to": "n0",
+        "label": "showed",
+        "evidenceId": "runs-new"
+      },
+      {
+        "from": "v2",
+        "to": "n1",
+        "label": "showed",
+        "evidenceId": "runs-new"
+      },
+      {
+        "from": "v2",
+        "to": "n2",
+        "label": "showed",
+        "evidenceId": "runs-new"
+      }
+    ]
+  },
+  "contributorSignals": [
+    {
+      "title": "Files changed",
+      "usual": "contributor-b had only edited documentation",
+      "observed": "First change to install code",
+      "evidenceId": "history"
+    },
+    {
+      "title": "Time to release",
+      "usual": "Usually a day or more after the last commit",
+      "observed": "17 minutes",
+      "evidenceId": "release-new"
+    }
+  ],
+  "narrative": {
+    "model": "Sample text, no model was run",
+    "evidenceIds": [
+      "commit-new",
+      "runs-ablated"
+    ],
+    "text": "The commit describes the change as anonymous metrics, but the added step reads a credentials file, which metrics would not need. A mistake or a compromised account could both explain this. The evidence here cannot tell them apart."
+  },
+  "remediation": [
+    {
+      "action": "Stay on 1.4.2",
+      "why": "Pin the version so an automatic update does not install 1.4.3."
+    },
+    {
+      "action": "Replace AWS keys on machines that installed 1.4.3",
+      "why": "The install step could read them."
+    },
+    {
+      "action": "Ask the maintainers about commit a91f3c2",
+      "why": "They can confirm whether the change was intended."
+    }
+  ],
+  "limits": [
+    "Only installation was tested. Importing and using the package was not.",
+    "Code that waits, or that detects a test container, could stay hidden.",
+    "Contributor signals are context. They do not show intent or that an account was compromised."
+  ]
+}
