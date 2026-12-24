@@ -738,7 +738,7 @@ cd web && npm install && npm run dev
 
 Open `http://localhost:5173/app/`, go to **Connection**, choose **Aegis backend**, enter `http://localhost:8000`, and press **Test and connect**. If your server fails, the site shows the error. It never falls back to sample data.
 
-The design we'll demo is on the branch `feat/deck-redesign`, so check that out to see it. `main` still has the older look. The API is the same on both.
+`main` has the design we'll demo.
 
 **Without a server.** In the app, use **Open a report file** and pick your `report.json`.
 
