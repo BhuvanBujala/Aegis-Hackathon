@@ -1,13 +1,22 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" style="background: #10211a">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content="Aegis checks updates to open-source packages before you install them. It runs the old and new versions, then shows what changed and which lines caused it." />
-    <meta name="theme-color" content="#12151c" />
-    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#10211a" />
+    <meta name="color-scheme" content="light" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Aegis: know what’s inside an update" />
+    <meta property="og:description" content="Aegis runs a package update before you install it, and shows you what it really does." />
+    <meta property="og:image" content="./film/share.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preload" as="image" href="./film/hold-0.webp" imagesrcset="./film/hold-0-small.webp 1280w, ./film/hold-0.webp 2560w" imagesizes="100vw" fetchpriority="high" />
+    <link rel="preload" as="font" type="font/woff2" href="/src/type/schibsted.woff2" crossorigin />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-    <title>Aegis: know what an update does before you install it</title>
+    <title>Aegis: know what’s inside an update</title>
   </head>
-  <body><div id="root"></div><script type="module" src="/src/home.tsx"></script></body>
+  <body><div id="root"></div>
+    <noscript><p style="max-width: 34em; margin: 20vh auto; padding: 0 1.5rem; color: #e4e7dd; font: 1.15rem/1.5 system-ui, sans-serif">Aegis runs a package update before you install it, and shows you what it really does. This page needs JavaScript to show it.</p></noscript>
+    <script type="module" src="/src/home.tsx"></script></body>
 </html>

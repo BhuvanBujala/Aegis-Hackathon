@@ -4,6 +4,8 @@ import { ReportView } from '../ReportView'
 import { messageOf, useBackend, useInvestigation } from './hooks'
 import { Link } from './router'
 import { Failure, Loading } from './ui'
+import { useCalm } from '../motion'
+import { Stacks } from './Stacks'
 
 const STAGE_TEXT: Record<Stage, string> = {
   fetch: 'Downloading both versions',
@@ -23,7 +25,7 @@ export function InvestigationView({ id, view, onView }: { id: string; view?: str
     return <ReportView report={i.report} banner view={view} onView={onView} actions={<Link className="button small" to={again}>Run again</Link>} />
 
   return (
-    <div className="page">
+    <div className={isActive(i.status) ? 'page running' : 'page'}>
       <p className="subject">{i.repository}, {i.baseline} to {i.candidate}</p>
       {isActive(i.status) && i.progress ? <Running investigation={i} connectionError={error} onCancelled={retry} /> : (
         <>
@@ -53,28 +55,25 @@ function Running({ investigation: i, connectionError, onCancelled }: { investiga
       setStopping(false)
     }
   }
-  const lanes = (label: string, { done, total }: { done: number; total: number }) =>
-    total > 0 && (
-      <div className="plate-row">
-        <dt>{label}</dt>
-        <dd>
-          <span className="cells" aria-hidden="true">
-            {Array.from({ length: total }, (_, n) => <i key={n} className={n < done ? 'on' : undefined} />)}
-          </span>
-          <span className="count">{done} of {total} runs</span>
-        </dd>
-      </div>
-    )
+  const lanes = [{ label: i.baseline, ...runs.baseline }, { label: i.candidate, ...runs.candidate }, { label: `${i.candidate} without the suspect change`, ...runs.ablated }].filter((l) => l.total > 0)
+  const stacked = !useCalm() && typeof WebGL2RenderingContext === 'function'
 
   return (
     <>
       <h1>{i.status === 'queued' ? 'Waiting to start' : 'Running both versions'}</h1>
       <p className="after-title">You can leave this page. The investigation keeps going, and the report appears here when it's done.</p>
       {connectionError && <Failure message={`${connectionError} Showing the last update. Still trying.`} />}
-      <dl className="plate">
-        {lanes(i.baseline, runs.baseline)}
-        {lanes(i.candidate, runs.candidate)}
-        {lanes(`${i.candidate} without the suspect change`, runs.ablated)}
+      {stacked && lanes.length > 0 && <Stacks key={lanes.length} lanes={lanes} />}
+      <dl className={stacked ? 'plate under-stacks' : 'plate'}>
+        {lanes.map(({ label, done, total }) => (
+          <div className="plate-row" key={label}>
+            <dt>{label}</dt>
+            <dd>
+              {!stacked && <span className="cells" aria-hidden="true">{Array.from({ length: total }, (_, n) => <i key={n} className={n < done ? 'on' : undefined} />)}</span>}
+              <span className="count">{done} of {total} runs</span>
+            </dd>
+          </div>
+        ))}
       </dl>
       <p className="sr-only" role="status">{i.status === 'queued' ? 'Waiting to start' : STAGE_TEXT[stage]}</p>
       <ol className="stages">

@@ -15,10 +15,6 @@ export function score(b: Benchmark, method: string) {
   }
 }
 
-const Marks = ({ n, of }: { n: number; of: number }) => (
-  <span className="marks" aria-hidden="true">{Array.from({ length: of }, (_, i) => <i key={i} className={i < n ? 'on' : undefined} />)}</span>
-)
-
 export function BenchmarkView() {
   const { data, error, retry } = useLoad(load)
   const backend = useBackend()
@@ -41,9 +37,9 @@ export function BenchmarkView() {
                   return (
                     <tr key={m.id}>
                       <th scope="row"><strong>{m.name}</strong><span>{m.description}</span></th>
-                      <td><strong>{s.caught}</strong> of {s.harmful}<Marks n={s.caught} of={s.harmful} /></td>
-                      <td><strong>{s.falseAlarms}</strong> of {s.harmless}<Marks n={s.falseAlarms} of={s.harmless} /></td>
-                      <td><strong>{s.inconclusive}</strong> of {data.cases.length}</td>
+                      <td data-label="Harmful updates caught"><strong>{s.caught}</strong> of {s.harmful}</td>
+                      <td data-label="False alarms"><strong>{s.falseAlarms}</strong> of {s.harmless}</td>
+                      <td data-label="Inconclusive"><strong>{s.inconclusive}</strong> of {data.cases.length}</td>
                     </tr>
                   )
                 })}
@@ -63,7 +59,7 @@ export function BenchmarkView() {
                         {data.methods.map((m) => {
                           const result = c.results[m.id]
                           const wrong = result === (kind === 'harmful' ? 'clear' : 'flagged')
-                          return <td key={m.id}>{RESULT[result]}{wrong && <span className="wrong">{kind === 'harmful' ? 'Missed' : 'False alarm'}</span>}</td>
+                          return <td key={m.id} data-label={m.name}>{RESULT[result]}{wrong && <span className="wrong">{kind === 'harmful' ? 'Missed' : 'False alarm'}</span>}</td>
                         })}
                       </tr>
                     ))}

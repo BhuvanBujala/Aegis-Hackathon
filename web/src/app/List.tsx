@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowUp, Columns3, Plus, Table2 } from 'lucide-react'
+import { ArrowDown, ArrowUp } from 'lucide-react'
 import { useState } from 'react'
 import type { Backend, Summary } from '../backend'
 import { VERDICTS } from '../report'
@@ -17,12 +17,20 @@ const SORT = {
 type Key = keyof typeof SORT
 const describe = (i: Summary) => i.headline ?? { queued: 'Waiting for a free slot.', running: 'Runs are in progress.', failed: 'It stopped before a verdict. Open it to see why.', cancelled: 'Stopped before a verdict.', done: '' }[i.status]
 
+/** What is waiting on a person, in one sentence. */
+function Waiting({ items }: { items: Summary[] }) {
+  const count = (v: string) => items.filter((i) => i.verdict === v).length
+  const parts = [[count('BLOCK'), 'to avoid'], [count('REVIEW'), 'to review'], [count('INCONCLUSIVE'), 'with no clear answer']].filter(([n]) => n)
+  const text = parts.map(([n, t], i) => i ? `${n} ${t}` : `${n} ${n === 1 ? 'update' : 'updates'} ${t}`)
+  return <p className="waiting">{text.length ? `${text.length > 1 ? `${text.slice(0, -1).join(', ')} and ${text.at(-1)}` : text[0]}.` : 'Nothing is waiting on you.'}</p>
+}
+
 export function List() {
   const { data, error, retry } = useLoad(load)
   const [search, setSearch] = useState('')
   const [show, setShow] = useState('all')
   const [view, setView] = useState<'table' | 'board'>('table')
-  const [sort, setSort] = useState<{ key: Key; down: boolean }>({ key: 'createdAt', down: true })
+  const [sort, setSort] = useState<{ key: Key; down: boolean }>({ key: 'verdict', down: false })
   const matches = data
     ?.filter((i) => i.repository.toLowerCase().includes(search.trim().toLowerCase()) && (show === 'all' || (i.verdict ?? 'none') === show))
     .sort((a, b) => SORT[sort.key](a).localeCompare(SORT[sort.key](b)) * (sort.down ? -1 : 1))
@@ -34,7 +42,8 @@ export function List() {
 
   return (
     <div className="page wide-page">
-      <div className="page-head"><h1>Investigations</h1><Link className="button primary" to={{ page: 'new' }}><Plus />New investigation</Link></div>
+      <h1>Investigations</h1>
+      {data && data.length > 0 && <Waiting items={data} />}
       {error && <Failure message={error} onRetry={retry} />}
       {!data && !error && <Loading what="investigations" />}
       {data?.length === 0 && <div className="empty"><h2>Nothing here yet</h2><p>Pick a repository and two versions to see what changed between them.</p><Link className="button primary" to={{ page: 'new' }}>Start the first investigation</Link></div>}
@@ -42,8 +51,8 @@ export function List() {
         <>
           <div className="view-bar">
             <div className="tabs" role="group" aria-label="View">
-              <button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')}><Table2 />Table</button>
-              <button type="button" aria-pressed={view === 'board'} onClick={() => setView('board')}><Columns3 />Board</button>
+              <button type="button" aria-pressed={view === 'table'} onClick={() => setView('table')}>Table</button>
+              <button type="button" aria-pressed={view === 'board'} onClick={() => setView('board')}>Board</button>
             </div>
             <label className="search"><span className="sr-only">Find a repository</span><input type="search" placeholder="Find a repository" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
           </div>
@@ -58,12 +67,13 @@ export function List() {
             <div className="empty"><p>No investigations match.</p><button type="button" className="button" onClick={() => { setSearch(''); setShow('all') }}>Clear filters</button></div>
           ) : view === 'table' ? (
             <table className="database list">
-              <thead><tr>{head('repository', 'Package')}{head('verdict', 'Verdict')}<th scope="col">Versions</th>{head('createdAt', 'Started')}</tr></thead>
+              <thead><tr>{head('verdict', 'Verdict')}{head('repository', 'Package')}<th scope="col">Versions</th>{head('createdAt', 'Started')}</tr></thead>
               <tbody>
                 {matches.map((i) => (
                   <tr key={i.id}>
-                    <th scope="row"><Link to={{ investigation: i.id }}>{i.repository}</Link><span>{describe(i)}</span></th>
-                    <td><Outcome status={i.status} verdict={i.verdict} /></td><td>{i.baseline} to {i.candidate}</td><td>{shortDate(i.createdAt)}</td>
+                    <td className={`verdict ${(i.verdict ?? 'none').toLowerCase()}`}><Outcome status={i.status} verdict={i.verdict} /></td>
+                    <th scope="row"><Link to={{ investigation: i.id }} from=".tag">{i.repository}</Link><span>{describe(i)}</span></th>
+                    <td>{i.baseline} to {i.candidate}</td><td>{shortDate(i.createdAt)}</td>
                   </tr>
                 ))}
               </tbody>

@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test } from 'vitest'
 import colorkit from './backend/samples/colorkit.json'
 import { createLayout, stoppedNodes, traceBack } from './graph/model'
-import { sceneAt } from './home/scenes'
 import { Matrix } from './Matrix'
 import { ReportView } from './ReportView'
 import { isNew, parseReport, safeUrl, tally, type Report } from './report'
@@ -113,8 +112,4 @@ test('selecting a run says what it did', async () => {
   render(<Matrix report={sample()} />)
   await userEvent.click(screen.getByRole('button', { name: '1.4.3, new version, run 7' }))
   expect(screen.getByText(/run 7:/).parentElement!.textContent).toMatch(/reads ~\/.aws\/credentials\.$/)
-})
-
-test('each scene of a scrolling section gets the same share', () => {
-  expect([0, 0.1, 0.5, 0.9, 1].map((p) => sceneAt(p))).toEqual([0, 0, 2, 4, 4])
 })

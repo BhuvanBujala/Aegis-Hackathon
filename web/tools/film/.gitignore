@@ -1,0 +1,13 @@
+node_modules/
+env/
+prof-*/
+in/
+film/
+stills/
+look/
+*.bundle.js
+*.mp4
+*.log
+tape.json
+__pycache__/
+label.woff2

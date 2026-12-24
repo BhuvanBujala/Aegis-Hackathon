@@ -25,7 +25,7 @@ export function Matrix({ report, only, removed = false }: { report: Report; only
   const cell = (id: string, variant: Variant) => {
     const { seen, total } = tally(report, id, variant)
     return (
-      <td>
+      <td data-label={variant === 'baseline' ? subject.baseline : variant === 'candidate' ? subject.candidate : `${subject.candidate}, lines removed`}>
         <span className="cells" aria-hidden="true">
           {finishedRuns(report, variant).map((r, i) => <i key={i} className={`${r.behaviorIds.includes(id) ? 'on' : ''}${isPicked(variant, i) ? ' picked' : ''}`} />)}
         </span>

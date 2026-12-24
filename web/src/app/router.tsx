@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useState, type AnchorHTMLAttributes, type MouseEvent } from 'react'
+import { grow } from './grow'
 
 // Pages live in the query string, so the app works on any static host and
 // "#section" links inside a report keep working.
@@ -27,12 +28,14 @@ export function useRouter() {
   return { query, navigate }
 }
 
-export function Link({ to, ...rest }: { to: Query } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>) {
+/** With `from`, the nearest element that matches it grows into the next page. Only for the mouse and touch: keys should be instant. */
+export function Link({ to, from, ...rest }: { to: Query; from?: string } & Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'>) {
   const navigate = useNavigate()
-  const go = (e: MouseEvent) => {
+  const go = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return
     e.preventDefault()
-    navigate(to)
+    if (from && e.detail > 0) grow(e.currentTarget.closest('tr')?.querySelector<HTMLElement>(from) ?? null, () => navigate(to))
+    else navigate(to)
   }
   return <a {...rest} href={href(to)} onClick={go} />
 }

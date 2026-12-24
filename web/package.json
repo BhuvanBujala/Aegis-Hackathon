@@ -10,13 +10,10 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@fontsource-variable/anybody": "^5.3.1",
-    "@fontsource-variable/special-gothic": "^5.3.1",
     "d3-force": "^3.0.1",
     "lucide-react": "^1.95.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "three": "^0.188.0"
+    "react-dom": "^19.3.1"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
@@ -25,7 +22,6 @@
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@types/three": "^0.188.0",
     "@vitejs/plugin-react": "^6.4.0",
     "jsdom": "^31.3.0",
     "typescript": "^7.1.2",

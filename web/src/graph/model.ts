@@ -8,16 +8,16 @@ export type LayoutMode = 'flow' | 'web'
 export interface Placed { id: string; x: number; y: number; vx?: number; vy?: number; fx?: number | null; fy?: number | null }
 
 /** Settled positions, plus the simulation that keeps nodes moving while dragged. */
-export function createLayout(nodes: GraphNode[], edges: GraphEdge[], mode: LayoutMode) {
+export function createLayout(nodes: GraphNode[], edges: GraphEdge[], mode: LayoutMode, gap = 172) {
   const columns = NODE_TYPES.filter((t) => nodes.some((n) => n.type === t))
-  const column = (id: string) => (columns.indexOf(nodes.find((n) => n.id === id)!.type) - (columns.length - 1) / 2) * 172
+  const column = (id: string) => (columns.indexOf(nodes.find((n) => n.id === id)!.type) - (columns.length - 1) / 2) * gap
   const placed: Placed[] = nodes.map((n) => {
     const peers = nodes.filter((p) => p.type === n.type)
     return { id: n.id, x: column(n.id), y: (peers.indexOf(n) - (peers.length - 1) / 2) * 105 }
   })
   const flow = mode === 'flow'
   const simulation: Simulation<Placed, undefined> = forceSimulation(placed)
-    .force('link', forceLink<Placed, { source: string; target: string }>(edges.map((e) => ({ source: e.from, target: e.to }))).id((n) => n.id).distance(flow ? 172 : 115).strength(flow ? 0.05 : 0.5))
+    .force('link', forceLink<Placed, { source: string; target: string }>(edges.map((e) => ({ source: e.from, target: e.to }))).id((n) => n.id).distance(flow ? gap : 115).strength(flow ? 0.05 : 0.5))
     .force('charge', forceManyBody().strength(flow ? -120 : -620))
     .force('collide', forceCollide(flow ? 50 : 56))
     .force('x', forceX<Placed>((n) => (flow ? column(n.id) : 0)).strength(flow ? 0.9 : 0.05))
@@ -25,6 +25,18 @@ export function createLayout(nodes: GraphNode[], edges: GraphEdge[], mode: Layou
     .stop()
   simulation.tick(260)
   return { placed, simulation }
+}
+
+/** The longest line under a node, in letters. */
+const LINE = 24
+/** A name on one line, or on two that are about as long as each other. */
+export function wrap(name: string): string[] {
+  if (name.length <= LINE) return [name]
+  const breaks = [...name.matchAll(/[\s/\-_.@]/g)].map((m) => m.index + 1).filter((i) => i <= LINE + 1 && i < name.length)
+  const middle = name.length / 2
+  const at = breaks.length ? breaks.reduce((a, b) => (Math.abs(b - middle) < Math.abs(a - middle) ? b : a)) : LINE
+  const rest = name.slice(at)
+  return [name.slice(0, at).trimEnd(), rest.length > LINE ? rest.slice(0, LINE - 1) + '…' : rest]
 }
 
 export const neighbors = (edges: GraphEdge[], id: string) =>

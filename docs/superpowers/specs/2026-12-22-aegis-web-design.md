@@ -58,3 +58,153 @@ Replaces **Look** above, which was rejected.
   the evidence graph, a guessing game, an inspection tag, plain answers, and the logo drawing
   itself. An earlier version used glass drops everywhere and was rejected.
 - **Logo**, by the team: a red slanted A with light EGIS letters, traced as a vector.
+
+## Update, 2026-12-23: the deck
+
+Replaces the type, landing page and app layout in the update above. The colors and logo stay.
+
+- **Type:** Special Gothic only, large and medium weight. Anybody is gone.
+- **Landing page:** one deck of 48 posters that changes shape for each section, in place of a new
+  object per section. Shapes: ring, drum, wall, six for the steps of an investigation, layers, card file.
+- **Interaction:** an X-ray lens over the update's code, a switch that pulls the suspect lines out,
+  real cases that open on hover, letters that stretch, a poster trail, and a logo made of particles.
+- **App:** a top bar in place of the sidebar. Investigations open as a shelf of books, with the table
+  and board one click away. The benchmark has a ring per method, with one piece per case.
+- **Rules kept:** every sample is labeled, no result says a package is safe, and reduced motion
+  removes the 3D.
+
+## Update, 2026-12-23: the ad, and the reason to use it
+
+The deck stays for the sections below. The ring, wall and old opening are gone.
+
+- **Opening:** a 26-second film that follows one package through one real task, instead of a headline.
+  Its order is drawing, update, "looks like a normal update", what it really does, the test, who it is
+  for, and the offer. The offer and a button are on screen from the first second.
+- **The case for it:** what an install can reach on your machine, what release notes and scanners can
+  and can't tell you (with Aegis's own gap listed), and the three moments someone would want it.
+- **App:** every report starts with what to do. A blocked one adds steps for people who already
+  installed it. Investigations open on the one that most needs a decision.
+- **Rules kept:** Aegis advises, it does not claim to stop an install. The install demo is labeled as an
+  illustration. No backend adapter changed.
+
+## Update, 2026-12-23: one film, one page
+
+Replaces the deck and the landing page sections in the two updates above.
+
+- **Scrolling is the film's clock.** The ad no longer plays apart from the page. The same 3D package runs
+  from the opening to the last button.
+- **Sound:** original background music, off until asked for. No voice-over: the captions tell the story. The click effects are gone.
+- **After the film, six plain sections:** try it, how you use it, what scanners miss, real cases,
+  questions, and the button. The deck, book shelves, stretching letters and landing page graph are gone.
+- **Rules kept:** samples are labeled, Pass is never called safe, no backend adapter changed.
+
+## Update, 2026-12-23: read the label
+
+`web/DESIGN.md` now holds the visual rules, and wins over anything above.
+
+- **Landing page:** the try-it section prints an Install Facts label, counted from the sample report, next
+  to the lines that caused it. Taking the lines out reprints the label.
+- **Removed:** pills and rounded cards, large step numbers, the highlighted Aegis column, the question
+  accordion, decorative ribbons, glow, grain, color splitting and the blurred text entrances.
+- **App:** investigations open as a table, most urgent first, with the board one click away. The book
+  shelf, benchmark rings and tilted version cards are gone.
+
+## Update, 2026-12-23: the crash lab
+
+The label design was replaced. It was judged too plain, with drawn objects that looked like clip art, colors that
+felt wrong, and the usual headline, paragraph and buttons.
+
+- **Idea:** crash-test the update. A package of 512 pieces hits a wall. The blue pieces are the new lines.
+- **Opening:** a film moved by scrolling, with a form that starts a real test in the app.
+- **After it:** the four answers, a crash the reader starts, the 30 runs behind the answer, other tools compared,
+  three real incidents, questions, and the form again.
+- **App:** a yellow side with the navigation, a white work area, and the verdict in its own color, very large.
+- **Not changed:** the backend adapters, the report format, and the words that say Pass is not a promise.
+
+`web/DESIGN.md` holds the current rules.
+
+## Update, 2026-12-23: the silver box
+
+Replaces the crash lab. The team asked for something more sophisticated and niche, in an old money style. The full
+guide is `web/DESIGN.md`.
+
+- **Idea:** two identical silver boxes in a green panelled room. The update has a false bottom, engraved underneath
+  with the eight new lines, and your cloud key is hidden below it.
+- **Film:** rendered ahead of time with real light paths, then moved by scrolling. The live 3D scene is gone, so
+  the page needs no 3D library.
+- **After it:** a glass that sees through the shut boxes, the four answers with a photograph each, taking the lines
+  out and watching the runs change, the report as a letter, other tools compared, three real incidents, questions,
+  and the form again as the lamp comes on.
+- **App:** the panelled wall down the side with the navigation, a paper work area, and the verdict's color across the
+  head of a report. A verdict in the list grows into that banner when it is clicked.
+- **Type:** Ibarra Real Nova, after a type of 1780.
+- **Unchanged:** the backend adapters, the report format, the sample data and the music.
+
+## Update, 2026-12-23: simpler, for a tech product
+
+Replaces the silver box. The team liked its mood and asked for something simpler that suits a tech product. The full
+rules are in `web/DESIGN.md`.
+
+- **Kept:** the green room, the window light, the film moved by scrolling, and the story of the hidden floor.
+- **Changed:** two plain metal cases instead of engraved boxes, a bare wall and table, a steel key, and one modern
+  typeface (Schibsted Grotesk).
+- **Cut:** the X-ray glass, the letter, the comparison table and the picture for each answer. The page is now the
+  film, the report, the evidence, three real cases, questions and a closing form.
+- **Added:** a picture of the real app, taken by `web/tools/product.mjs`.
+
+## Update, 2026-12-23, evening: both versions come apart
+
+The film still felt laggy, because it only had about 20 new pictures a second at a normal scroll.
+
+- **Player:** the page now knows the scene in three dimensions and works out the exact picture for every screen
+  refresh from the rendered frames around it. It no longer fades between frames.
+- **Story:** both cases come apart in the air, side by side. The old one is empty. The update holds a plate of code, a
+  key and a red tray.
+- **Effects:** a scanning light, labels tied to the parts, a marker over the telling line, and red over the update
+  with the verdict.
+- **Real incidents:** one wide picture of three cases. Red comes down over each as the page scrolls past.
+- **Ending:** a lamp comes on over the same two cases, and they carry whatever package name is typed in the form.
+
+## Update, 2026-12-24: things you can touch
+
+The page was good to look at, but there was little to do on it.
+
+- **Film:** a lid lifts when its case is pointed at. While the parts hang in the air, each can be pulled and springs
+  back. The pointer carries a small lamp that lights the metal.
+- **Thread board, new:** both versions stand open under six pins. Each recorded run throws a thread to everything it
+  touched. The usual four things get threads from both. Only the update has red ones, to the cloud keys and an outside
+  server. Threads can be plucked, and pointing at a pin or a case shows only its own.
+- **Evidence:** the plate can be pulled out by hand. The button does the same.
+- **Real incidents:** each case opens on what was inside: a cloud key, a miner's pick, coins.
+- **Kept:** every number comes from the sample report, the keyboard can do everything the mouse can, and with less
+  motion nothing moves by itself. No backend adapter changed.
+
+## Update, 2026-12-24, later: ten more things to do
+
+The team liked being able to touch things and asked for ten more changes like it.
+
+1. **See through the metal:** a round window follows the pointer over the shut cases in the opening.
+2. **Play the threads:** with sound on, each thread has a soft note.
+3. **Read the eight lines:** point at a line on the plate to see in plain words what it does.
+4. **Live report:** the app on the landing page is the real one and works there.
+5. **Would you install it?, new:** four sealed sample updates to decide on, each opened afterwards.
+6. **The pile, new:** the 65 packages one `npm install express` brings, read from the npm registry on December 24, 2026.
+   Being in the pile says nothing bad about a package.
+7. **Questions you can turn:** each answer has an object on a turntable.
+8. **You hold the lamp:** the light at the end of the page follows the pointer.
+9. **Play the story, in the app:** the graph builds itself in the order things happened.
+10. **Watch a check run, in the app:** every finished run drops a case on its stack.
+
+No backend adapter changed. Everything also works with the keyboard, and with less motion nothing moves by itself.
+
+## Update, 2026-12-24, evening: pulling parts apart
+
+Pulled parts trailed the pointer, cut into each other and carried torn bits of whatever had been in front of them.
+
+- **Cause:** there was only one photograph of all the parts together, so a part that moved had holes and leftovers. The
+  hand was also on a soft spring that held back more the farther it went.
+- **Photographs:** `tools/film/loose.py` takes every loose part by itself, and the room without them. Once a part can be
+  pulled, the picture is put together from those.
+- **Hand:** the point that was taken hold of stays under the pointer in every picture. A held part is drawn over the
+  others. Its shadow on the wall is worked out from where it is now.
+- **Taking the plate out** happens when it is let go, and it carries on from the hand.

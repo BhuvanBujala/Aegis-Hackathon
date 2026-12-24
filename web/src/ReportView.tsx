@@ -1,5 +1,6 @@
-import { Download, FileText, Waypoints } from 'lucide-react'
+import { Check, Copy, Download, FileText, Waypoints } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
+import { adviceFor, summaryOf } from './advice'
 import { Cite } from './Cite'
 import { canRemoveChange } from './graph/model'
 import { GraphView } from './graph/GraphView'
@@ -27,12 +28,45 @@ function download(report: Report) {
   URL.revokeObjectURL(url)
 }
 
+/** Copies text and says so. If the browser refuses, it says that too. */
+function CopyButton({ text, label, small }: { text: () => string; label: string; small?: boolean }) {
+  const [state, setState] = useState<'done' | 'failed'>()
+  useEffect(() => {
+    if (!state) return
+    const t = setTimeout(() => setState(undefined), 2200)
+    return () => clearTimeout(t)
+  }, [state])
+  const copy = async () => { try { await navigator.clipboard.writeText(text()); setState('done') } catch { setState('failed') } }
+  return <button type="button" className={small ? 'button small' : 'button'} onClick={copy}>{state === 'done' ? <Check /> : <Copy />}<span aria-live="polite">{state === 'done' ? 'Copied' : state === 'failed' ? 'Copying was blocked' : label}</span></button>
+}
+
+/** The first thing on the page: what to do about it. */
+function Decision({ report }: { report: Report }) {
+  const { command, installed, exposed } = adviceFor(report), { subject } = report
+  return (
+    <section className={`decision ${report.verdict.status.toLowerCase()}`} id="next" aria-labelledby="next-title">
+      <div>
+        <h2 id="next-title">What to do</h2>
+        <ul>{report.remediation.map((r) => <li key={r.action}><strong>{r.action}</strong><span>{r.why}</span></li>)}</ul>
+        {command && <div className="command"><code>{command}</code><CopyButton small label="Copy" text={() => command} /></div>}
+      </div>
+      {installed.length > 0 && (
+        <div className="already">
+          <h2>Already installed {subject.candidate}?</h2>
+          {exposed.length > 0 && <p>It could have read your {exposed.join(', ')}. Treat them as stolen.</p>}
+          <ol>{installed.map((step) => <li key={step}>{step}</li>)}</ol>
+        </div>
+      )}
+    </section>
+  )
+}
+
 export function ReportView({ report, banner, actions, view = 'graph', onView }: { report: Report; banner: boolean; actions?: ReactNode; view?: string; onView?: (view: 'graph' | 'report') => void }) {
   const { subject, verdict } = report
   const showGraph = view !== 'report'
   return (
     <div className={showGraph ? 'workspace fill' : 'workspace'}>
-      <header className="case-head">
+      <header className={`case-head ${verdict.status.toLowerCase()}`}>
         {banner && report.provenance === 'sample' && <p className="sample-line">Sample data. This package, its accounts and these runs are made up.</p>}
         <div className="case-title">
           <VerdictTag verdict={verdict.status} />
@@ -43,7 +77,7 @@ export function ReportView({ report, banner, actions, view = 'graph', onView }: 
             <button type="button" aria-pressed={showGraph} onClick={() => onView?.('graph')}><Waypoints />Graph</button>
             <button type="button" aria-pressed={!showGraph} onClick={() => onView?.('report')}><FileText />Report</button>
           </div>
-          <div className="button-row">{actions}<button type="button" className="button small" onClick={() => download(report)}><Download />Download report</button></div>
+          <div className="button-row">{actions}<CopyButton small label="Copy summary" text={() => summaryOf(report)} /><button type="button" className="button small" onClick={() => download(report)}><Download />Download report</button></div>
         </div>
       </header>
       {showGraph ? <GraphView report={report} /> : <Document report={report} />}
@@ -63,10 +97,12 @@ export function Document({ report }: { report: Report }) {
 
   // A link to evidence has to work even when that block is closed.
   useEffect(() => {
-    const reveal = () => {
+    const reveal = (event?: Event) => {
       const target = location.hash.startsWith('#') && document.getElementById(decodeURIComponent(location.hash.slice(1)))
       const block = target && target.closest('details')
       if (block && !block.open) { block.open = true; target.scrollIntoView() }
+      // The report is drawn after the browser looked for the link's target, so go there now
+      else if (!event && target) target.scrollIntoView()
     }
     reveal()
     addEventListener('hashchange', reveal)
@@ -75,6 +111,7 @@ export function Document({ report }: { report: Report }) {
 
   return (
     <article className="document">
+      <Decision report={report} />
       <dl className="props">
         <div><dt>Verdict</dt><dd><VerdictTag verdict={verdict.status} /></dd></div>
         <div><dt>Package</dt><dd>{subject.name} ({subject.ecosystem})</dd></div>
@@ -129,7 +166,6 @@ export function Document({ report }: { report: Report }) {
         </Toggle>
       )}
 
-      <Toggle title="What to do" id="next"><ul className="plain">{report.remediation.map((r) => <li key={r.action}><strong>{r.action}.</strong> {r.why}</li>)}</ul></Toggle>
       <Toggle title="What this didn't cover" id="limits"><ul className="plain">{report.limits.map((l) => <li key={l}>{l}</li>)}</ul></Toggle>
       <Toggle title="Evidence" id="evidence">
         <ul className="plain evidence">

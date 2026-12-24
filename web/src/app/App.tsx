@@ -10,7 +10,7 @@ import { List } from './List'
 import { QuickFind } from './QuickFind'
 import { New } from './New'
 import { Link, RouterProvider, useRouter } from './router'
-import { Sidebar } from './Sidebar'
+import { TopBar } from './TopBar'
 import { Failure } from './ui'
 
 const TITLES: Record<string, string> = { list: 'Investigations', new: 'New investigation', benchmark: 'Benchmark', connection: 'Connection', file: 'Report file', investigation: 'Investigation' }
@@ -71,7 +71,7 @@ export function App() {
       <BackendProvider value={backend}>
         <a className="skip" href="#main">Skip to content</a>
         <div className="shell">
-        <Sidebar page={page} current={query.investigation} place={place} onFind={() => setFinding(true)} onFile={open} source={connection.kind === 'http' ? connection.url : ''} />
+        <TopBar page={page} place={place} onFind={() => setFinding(true)} onFile={open} source={connection.kind === 'http' ? connection.url : ''} />
         <main id="main" ref={main} tabIndex={-1}>
           {fileError && <Failure message={fileError} />}
           {page === 'list' && <List />}
