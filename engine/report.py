@@ -12,7 +12,9 @@ from .projects import Project
 from .sources import Commit, Version
 
 if TYPE_CHECKING:
+    from .ai import Reading
     from .intelligence import Intelligence
+    from .learning.ranker import Ranking
 
 
 def write_json(path: Path, value: dict) -> None:
@@ -64,10 +66,71 @@ def remediation(verdict: str, baseline: str) -> list[dict]:
     return []
 
 
+def ai_section(reading: "Reading | None", attribution: dict, bundle: Path) -> tuple[list[dict], dict | None, list[str]]:
+    """Describe the model's guess and what the runs said about it."""
+    if reading is None:
+        return [], None, []
+    if reading.status == "off":
+        return [], None, ["No language model was asked about the changed blocks."]
+    if reading.status == "unavailable":
+        return [], None, [f"{reading.detail} Changed blocks were tested without its guess."]
+    record = json.loads((bundle / "metadata" / "ai.json").read_text(encoding="utf-8"))
+    count = record["changedBlocks"]
+    blocks = f"{count} changed block{'' if count == 1 else 's'}"
+    evidence = {"id": "ai-suspects", "title": "AI guess before the line tests", "source": "metadata/ai.json"}
+    limits = [
+        "An AI model suggested which changed lines to test first. The verdict comes from fixed rules applied to the "
+        "recorded runs, and was set before the model was asked.",
+    ]
+    if not record["suspects"]:
+        evidence["detail"] = f"The model read {blocks} and named no suspect."
+        return [evidence], None, limits
+    first = record["suspects"][0]
+    where = f"{first['file']} from line {first['startLine']} to {first['endLine']}"
+    if first["confirmedByRuns"]:
+        outcome = "Sleeper then took those lines out, and the runs confirmed the guess."
+    elif attribution["status"] == "isolated":
+        outcome = "Sleeper tested the guess, and the runs pointed to different lines."
+    else:
+        outcome = "Sleeper tested the guess, and the runs did not confirm it."
+    evidence["detail"] = f"The model read {blocks} and suspected {where}. {outcome}"
+    narrative = None
+    if reading.explanation:
+        cited = ["ai-suspects", "runs-candidate"] + (["runs-ablated"] if attribution["status"] == "isolated" else [])
+        narrative = {"text": f"{reading.explanation} {outcome}", "model": reading.model, "evidenceIds": cited}
+    return [evidence], narrative, limits
+
+
+def ranking_section(ranking: "Ranking | None", probes: int, bundle: Path) -> tuple[list[dict], list[str]]:
+    """Describe how Sleeper's own model ordered the blocks and what the runs said about it."""
+    if ranking is None:
+        return [], ["Sleeper's ranking model did not rank these blocks."] if probes > 1 else []
+    record = json.loads((bundle / "metadata" / "ranking.json").read_text(encoding="utf-8"))["ranking"]
+    first = record[0]
+    detail = (
+        f"Sleeper's own trained model ranked {len(record)} changed blocks and put {first['file']} from line "
+        f"{first['startLine']} to {first['endLine']} first."
+    )
+    if first["words"]:
+        detail += f" Words that raised it: {', '.join(first['words'])}."
+    place = next((number for number, item in enumerate(record, 1) if item["confirmedByRuns"]), None)
+    if place == 1:
+        detail += " The runs confirmed that block."
+    elif place:
+        detail += f" The runs confirmed the block it had ranked {place} of {len(record)}."
+    else:
+        detail += " The runs did not confirm a single block."
+    return [{"id": "ml-ranking", "title": "Trained model's ranking", "detail": detail, "source": "metadata/ranking.json"}], [
+        "Sleeper's ranking model learned mostly from updates constructed for training. It only affects the order in "
+        "which changed blocks are tested, and has no part in the verdict.",
+    ]
+
+
 def build_report(
     request: InvestigationRequest, versions: tuple[Version, Version], runs: list[Run],
     verdict: dict, hot: set[str], attribution: dict, probes: int, commit: Commit | None, bundle: Path,
-    *, project: Project, intelligence: "Intelligence",
+    *, project: Project, intelligence: "Intelligence", reading: "Reading | None" = None,
+    ranking: "Ranking | None" = None,
 ) -> dict:
     old, new = versions
     metadata = bundle / "metadata"
@@ -76,6 +139,8 @@ def build_report(
         "detail": f"Ran {project.profile.build} from {project.path} in network-isolated containers.",
         "source": "metadata/project.json",
     }]
+    ai_evidence, narrative, ai_limits = ai_section(reading, attribution, bundle)
+    ml_evidence, ml_limits = ranking_section(ranking, probes, bundle)
     timeline = list(intelligence.timeline)
     accounts = []
     commits = []
@@ -187,11 +252,11 @@ def build_report(
         "behaviors": behaviors,
         "runs": [run.public() for run in runs],
         "attribution": attribution,
-        "evidence": evidence + intelligence.evidence,
+        "evidence": evidence + ml_evidence + ai_evidence + intelligence.evidence,
         "timeline": sorted(timeline, key=lambda item: datetime.fromisoformat(item["at"].replace("Z", "+00:00"))),
         "graph": {"nodes": accounts + commits + files + version_nodes + behavior_nodes + list(hosts.values()), "edges": edges},
         "contributorSignals": intelligence.contributors,
-        "narrative": None,
+        "narrative": narrative,
         "remediation": remediation(verdict["status"], old.id),
         "limits": [
             f"The runner exercised {project.profile.build}. Starting the application and running its tests were outside this comparison.",
@@ -199,6 +264,8 @@ def build_report(
             "Network evidence comes from a private loopback simulation and recorded connection attempts.",
             "A limited set of system calls was recorded. Behavior that depends on a later trigger or a real remote response can be missed.",
             "Attribution tests individual changed blocks in build descriptors and files read by the runner.",
+            *ml_limits,
+            *ai_limits,
             *intelligence.limits,
         ],
     }
@@ -237,6 +304,8 @@ def validate_report(report: dict, request: InvestigationRequest, bundle: Path) -
     references([attribution] if "evidenceId" in attribution else [], evidence, "evidenceId")
     references(report["timeline"], evidence, "evidenceId")
     references(report["contributorSignals"], evidence, "evidenceId")
+    if report["narrative"] is not None:
+        require(bool(report["narrative"]["text"]) and set(report["narrative"]["evidenceIds"]) <= evidence)
     graph = report["graph"]
     nodes = ids(graph["nodes"])
     references(graph["nodes"] + graph["edges"], evidence, "evidenceId")

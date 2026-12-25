@@ -1,21 +1,28 @@
 from copy import deepcopy
 from collections import Counter
 from dataclasses import asdict, replace
+import logging
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
 from threading import Event
 from typing import Callable
 
+from .ai import Reading, Reviewer
 from .attribution import changes
 from .comparison import confirmed, finished, make_verdict, new_findings, preserved_install
 from .core import DEMO, InvestigationRequest, UserError, check_cancelled, initial_progress
 from .intelligence import Collector
+from .learning.dataset import record
+from .learning.ranker import Ranking, load
 from .observations import Run
 from .projects import select_projects
 from .report import build_report, validate_report, write_json
 from .runner import DockerRunner
 from .sources import Catalog, Version
+
+
+log = logging.getLogger(__name__)
 
 
 def require_finished(version: str, runs: list[Run]) -> None:
@@ -30,10 +37,15 @@ def require_finished(version: str, runs: list[Run]) -> None:
 
 
 class Investigator:
-    def __init__(self, catalog: Catalog, runner: DockerRunner, evidence_dir: Path):
+    def __init__(
+        self, catalog: Catalog, runner: DockerRunner, evidence_dir: Path, reviewer: Reviewer | None = None,
+        learning_dir: Path | None = None,
+    ):
         self.catalog = catalog
         self.runner = runner
         self.evidence_dir = evidence_dir
+        self.reviewer = reviewer or Reviewer()
+        self.learning_dir = learning_dir
 
     def investigate(
         self, job_id: str, request: InvestigationRequest, on_progress: Callable[[dict], None], cancel: Event,
@@ -99,9 +111,14 @@ class Investigator:
             findings = new_findings(baseline, candidate)
             verdict = make_verdict(baseline, candidate, (old.id, new.id), findings)
             hot = {item.behavior.id for item in findings}
-            attribution, probes = self.attribute(
+            rules = {item.behavior.rule for item in findings}
+            # The verdict is set. The models only decide which lines are tested first.
+            attribution, probes, reading, ranking = self.attribute(
                 old_source, new_source, (old.id, new.id), candidate, hot, run, update, progress, metadata, cancel,
-                projects[1].path,
+                projects[1].path, lambda blocks: self.reviewer.read(blocks, [item.behavior for item in findings], cancel),
+                lambda blocks: self.rank(blocks, rules),
+                # The demo's answer is known, so it would teach the model nothing.
+                lambda blocks, cause: None if demo else self.learn(blocks, rules, cause),
             )
             update("report")
             commit = self.catalog.commit(request.repository, new, cancel) if attribution["status"] == "isolated" else None
@@ -119,19 +136,39 @@ class Investigator:
         check_cancelled(cancel)
         report = build_report(
             request, releases, all_runs, verdict, hot, attribution, probes, commit, bundle,
-            project=projects[1], intelligence=intelligence,
+            project=projects[1], intelligence=intelligence, reading=reading, ranking=ranking,
         )
         validate_report(report, request, bundle)
         write_json(bundle / "report.json", report)
         return report
 
+    def rank(self, blocks: list, rules: set[str]) -> Ranking | None:
+        try:
+            # Read for each check, so a retrained model is used without a restart.
+            ranker = load(self.learning_dir)
+            return ranker.rank(blocks, rules) if ranker else None
+        except Exception:
+            log.exception("The ranking model failed, so blocks keep their file order")
+            return None
+
+    def learn(self, blocks: list, rules: set[str], cause: int) -> None:
+        if self.learning_dir is None:
+            return
+        try:
+            record(self.learning_dir, blocks, rules, cause)
+        except Exception:
+            log.exception("Couldn't save this result for training")
+
     @staticmethod
-    def attribute(old_source, new_source, versions, candidate, hot, run, update, progress, metadata, cancel, manifest):
+    def attribute(
+        old_source, new_source, versions, candidate, hot, run, update, progress, metadata, cancel, manifest, read,
+        rank, learn,
+    ):
         if not hot:
             return {
                 "status": "not_run", "patch": [],
                 "summary": "No new high- or medium-weight behavior appeared in the finished runs.",
-            }, 0
+            }, 0, None, None
 
         update("attribute")
         opened = {file for attempt in finished(candidate) for file in attempt.opened}
@@ -140,7 +177,12 @@ class Investigator:
             "status": "inconclusive", "patch": [],
             "summary": "No eligible changed block was found in the install files or files read by the candidate.",
         }
-        for number, change in enumerate(changes(old_source, new_source, opened, versions, manifest), 1):
+        blocks = list(changes(old_source, new_source, opened, versions, manifest))
+        reading: Reading = read(blocks)
+        ranking: Ranking | None = rank(blocks)
+        check_cancelled(cancel)
+        found = None
+        for number, change in reading.arrange(blocks, ranking.order if ranking else None):
             check_cancelled(cancel)
             with TemporaryDirectory(prefix="trial-", dir=new_source.parent) as temp:
                 ablated_source = Path(temp) / "ablated"
@@ -158,6 +200,7 @@ class Investigator:
                 update("attribute")
                 confirmation = [run("ablated", repeat, ablated_source) for repeat in range(1, len(candidate) + 1)]
                 isolated = confirmed(candidate, confirmation, hot)
+                found = number if isolated else None
                 completed = len(finished(confirmation))
                 attribution = {
                     **change.location(), "status": "isolated" if isolated else "inconclusive", "evidenceId": "runs-ablated",
@@ -177,4 +220,27 @@ class Investigator:
                     "summary": f"Tested {len(tried)} changed blocks. No trial removed every new high- and "
                     "medium-weight behavior while preserving the install.",
                 })
-        return attribution, len(tried)
+        if reading.status == "used":
+            write_json(metadata / "ai.json", {
+                "model": reading.model, "explanation": reading.explanation,
+                "suspects": [
+                    {"file": blocks[number - 1].file, "startLine": blocks[number - 1].start,
+                     "endLine": blocks[number - 1].end, "reason": reading.reasons[number],
+                     "confirmedByRuns": number == found}
+                    for number in reading.order
+                ],
+                "changedBlocks": len(blocks),
+            })
+        if ranking:
+            write_json(metadata / "ranking.json", {
+                "trainedOn": ranking.trained_on,
+                "ranking": [
+                    {"file": blocks[number - 1].file, "startLine": blocks[number - 1].start,
+                     "endLine": blocks[number - 1].end, "words": ranking.clues.get(number, []),
+                     "confirmedByRuns": number == found}
+                    for number in ranking.order
+                ],
+            })
+        if found is not None:
+            learn(blocks, found)
+        return attribution, len(tried), reading, ranking

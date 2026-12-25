@@ -6,6 +6,7 @@ import sys
 from threading import Event
 from uuid import uuid4
 
+from .ai import Reviewer
 from .core import RUN_OPTIONS, InvestigationRequest, UserError
 from .investigate import Investigator
 from .jobs import data_lock
@@ -34,14 +35,20 @@ def main() -> int:
             request = InvestigationRequest.parse(vars(args))
             cli_dir = data_dir / "cli"
             with data_lock(cli_dir):
-                investigator = Investigator(catalog, DockerRunner(cli_dir, cache_dir=cache), data_dir / "evidence")
+                investigator = Investigator(
+                    catalog, DockerRunner(cli_dir, cache_dir=cache), data_dir / "evidence", Reviewer.from_environment(),
+                    data_dir / "learning",
+                )
                 report = investigator.investigate(f"cli_{uuid4().hex}", request, lambda _: None, Event())
             print(json.dumps(report, indent=2))
         else:
             import uvicorn
             from .server import create_app
 
-            investigator = Investigator(catalog, DockerRunner(data_dir, cache_dir=cache), data_dir / "evidence")
+            investigator = Investigator(
+                catalog, DockerRunner(data_dir, cache_dir=cache), data_dir / "evidence", Reviewer.from_environment(),
+                data_dir / "learning",
+            )
             uvicorn.run(
                 create_app(investigator, data_dir), host="127.0.0.1", port=getattr(args, "port", 8000),
                 access_log=False, proxy_headers=False,
