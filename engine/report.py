@@ -1,0 +1,233 @@
+from collections import Counter
+from datetime import datetime
+import json
+from pathlib import Path
+from urllib.parse import quote
+
+from .comparison import finished
+from .core import InvestigationRequest, UserError, VARIANTS, utc_stamp
+from .observations import Run
+from .sources import Commit, Version
+
+
+def write_json(path: Path, value: dict) -> None:
+    pending = path.with_suffix(".json.tmp")
+    with pending.open("w", encoding="utf-8") as output:
+        json.dump(value, output, indent=2, ensure_ascii=True)
+        output.write("\n")
+    pending.replace(path)
+
+
+def short(label: str) -> str:
+    return label if len(label) < 24 else label[:22] + "…"
+
+
+def version_context(repository: str, version: Version, variant: str) -> tuple[dict, dict, dict]:
+    if version.origin == "demo":
+        title = f"{version.id} is released in the bundled demo"
+        detail = "Version supplied with the local Colorkit simulation."
+    elif version.origin == "tag":
+        title = f"Commit tagged {version.tag}"
+        detail = "Dated by the commit because the tag has no published release date."
+    else:
+        title = f"{version.id} is released"
+        detail = "Public GitHub release."
+    evidence_id = f"release-{variant}"
+    evidence = {
+        "id": evidence_id, "title": title, "detail": detail, "source": f"metadata/{variant}.json",
+    }
+    if version.sha:
+        evidence["url"] = (
+            f"https://github.com/{repository}/releases/tag/{quote(version.tag, safe='')}"
+            if version.origin == "release" else f"https://github.com/{repository}/tree/{version.sha}"
+        )
+    timeline = {"at": version.released_at, "title": title, "detail": detail, "evidenceId": evidence_id}
+    node = {"id": f"version-{variant}", "type": "version", "label": version.id, "evidenceId": evidence_id}
+    return evidence, timeline, node
+
+
+def remediation(verdict: str, baseline: str) -> list[dict]:
+    if verdict == "BLOCK":
+        return [{"action": f"Hold the update and keep using {baseline} while you investigate.",
+                 "why": "A new high-weight behavior met the comparison threshold."}]
+    if verdict == "REVIEW":
+        return [{"action": "Review the new behavior and its evidence before updating.",
+                 "why": "The candidate showed a behavior that triggered a review rule."}]
+    if verdict == "INCONCLUSIVE":
+        return [{"action": "Repeat the investigation before relying on this result.",
+                 "why": "The completed installs did not establish a clear result."}]
+    return []
+
+
+def build_report(
+    request: InvestigationRequest, versions: tuple[Version, Version], runs: list[Run],
+    verdict: dict, hot: set[str], attribution: dict, probes: int, commit: Commit | None, bundle: Path,
+) -> dict:
+    old, new = versions
+    metadata = bundle / "metadata"
+    evidence = []
+    timeline = []
+    accounts = []
+    commits = []
+    files = []
+    version_nodes = []
+    behavior_nodes = []
+    hosts = {}
+    edges = []
+
+    def edge(start, end, label, evidence_id):
+        edges.append({"from": start, "to": end, "label": label, "evidenceId": evidence_id})
+
+    for variant in VARIANTS:
+        selected = [run for run in runs if run.variant == variant]
+        if selected:
+            evidence.append({
+                "id": f"runs-{variant}", "title": f"{len(selected)} {variant} installs",
+                "detail": f"{len(finished(selected))} finished. The evidence includes observations and trace file names.",
+                "source": f"runs/{variant}.jsonl",
+            })
+    if probes:
+        evidence.append({
+            "id": "attribution-probes", "title": "Attribution trials", "detail": f"Tested {probes} changed blocks.",
+            "source": "metadata/attribution.json",
+        })
+
+    for variant, version in (("baseline", old), ("candidate", new)):
+        release, entry, node = version_context(request.repository, version, variant)
+        if variant == "candidate" and hot:
+            entry["firstSuspicious"] = True
+            node["suspicious"] = True
+        evidence.append(release)
+        timeline.append(entry)
+        version_nodes.append(node)
+
+    if attribution["status"] == "isolated":
+        path = attribution["file"]
+        files.append({
+            "id": "file-change", "type": "file", "label": short(path), "suspicious": True,
+            "evidenceId": "runs-ablated",
+        })
+        edge("file-change", "version-candidate", "shipped in", "release-candidate")
+        if commit is not None and path in commit.files:
+            detail = f"Changed {path} in the candidate's source commit."
+            write_json(metadata / "commit.json", {"sha": commit.sha, "at": commit.at, "account": commit.account, "file": path})
+            evidence.append({
+                "id": "commit-candidate", "title": f"Commit {commit.sha[:8]}", "detail": detail,
+                "source": "metadata/commit.json",
+                "url": f"https://github.com/{request.repository}/commit/{commit.sha}",
+            })
+            timeline.append({
+                "at": commit.at, "title": f"Commit {commit.sha[:8]}", "detail": detail, "evidenceId": "commit-candidate",
+            })
+            commits.append({
+                "id": "commit-tip", "type": "commit", "label": commit.sha[:8], "suspicious": True,
+                "evidenceId": "commit-candidate",
+            })
+            edge("commit-tip", "file-change", "changed", "commit-candidate")
+            if commit.account:
+                accounts.append({
+                    "id": "account-tip", "type": "account", "label": short(commit.account), "evidenceId": "commit-candidate",
+                })
+                edge("account-tip", "commit-tip", "wrote", "commit-candidate")
+
+    behavior_records = {}
+    observed_in = {}
+    sources = {}
+    priority = {"baseline": 0, "candidate": 1, "ablated": 2}
+    for run in sorted(runs, key=lambda item: (not item.completed, priority[item.variant])):
+        for key, behavior in run.behaviors.items():
+            behavior_records[key] = behavior
+            sources.setdefault(key, f"runs-{run.variant}")
+            if run.completed:
+                observed_in.setdefault(key, set()).add(run.variant)
+    ordered = sorted(behavior_records.values(), key=lambda item: (
+        item.id not in hot, item.weight == "routine", item.label, item.id,
+    ))
+    behaviors = [
+        {"id": item.id, "kind": item.kind, "label": item.label, "detail": item.detail, "evidenceId": sources[item.id]}
+        for item in ordered
+    ]
+    for behavior in ordered[:14]:
+        key = behavior.id
+        node_id = f"behavior-{key}"
+        hot_node = key in hot
+        behavior_nodes.append({
+            "id": node_id, "type": "behavior", "label": short(behavior.label),
+            "evidenceId": sources[key], "behaviorId": key, "suspicious": hot_node,
+        })
+        for variant in ("baseline", "candidate"):
+            if variant in observed_in.get(key, set()):
+                edge(f"version-{variant}", node_id, "showed", f"runs-{variant}")
+        if behavior.host and (behavior.host in hosts or len(hosts) < 6):
+            host = hosts.setdefault(behavior.host, {
+                "id": f"host-{len(hosts) + 1}", "type": "host", "label": short(behavior.host),
+                "evidenceId": sources[key], "suspicious": False,
+            })
+            host["suspicious"] |= hot_node
+            edge(node_id, host["id"], "asked for", sources[key])
+
+    names = Counter(run.package for run in runs if run.variant == "candidate" and run.completed and run.package)
+    return {
+        "schemaVersion": "0.1", "provenance": "recorded", "generatedAt": utc_stamp(),
+        "subject": {
+            "name": names.most_common(1)[0][0] if names else request.repository.split("/")[1],
+            "ecosystem": "Python", "baseline": old.id, "candidate": new.id,
+        },
+        "verdict": verdict,
+        "behaviors": behaviors,
+        "runs": [run.public() for run in runs],
+        "attribution": attribution,
+        "evidence": evidence,
+        "timeline": sorted(timeline, key=lambda item: datetime.fromisoformat(item["at"].replace("Z", "+00:00"))),
+        "graph": {"nodes": accounts + commits + files + version_nodes + behavior_nodes + list(hosts.values()), "edges": edges},
+        "contributorSignals": [],
+        "narrative": None,
+        "remediation": remediation(verdict["status"], old.id),
+        "limits": [
+            "Only Python source installation was exercised. Imports and normal use were outside these runs.",
+            "Installs were time-limited and ran without dependency downloads. Only finished runs count toward comparisons.",
+            "Network evidence comes from a private loopback simulation and recorded connection attempts.",
+            "A limited set of system calls was recorded. Behavior that depends on a later trigger or a real remote response can be missed.",
+            "Attribution tests individual changed blocks in install files and files read by the installer.",
+        ],
+    }
+
+
+def validate_report(report: dict, request: InvestigationRequest, bundle: Path) -> None:
+    def require(condition: bool) -> None:
+        if not condition:
+            raise UserError("Sleeper couldn't assemble a consistent report from these runs.", 500)
+
+    def ids(records: list[dict]) -> set[str]:
+        values = {record["id"] for record in records}
+        require(len(values) == len(records))
+        return values
+
+    def references(records: list[dict], available: set[str], key: str) -> None:
+        require(all(record[key] in available for record in records))
+
+    require(report["verdict"]["status"] in ("PASS", "REVIEW", "BLOCK", "INCONCLUSIVE"))
+    require(bool(report["verdict"]["reasons"] and report["limits"]))
+    require((report["subject"]["baseline"], report["subject"]["candidate"]) == (request.baseline, request.candidate))
+    evidence = ids(report["evidence"])
+    require(all((bundle / item["source"]).is_file() for item in report["evidence"]))
+    behaviors = ids(report["behaviors"])
+    references(report["behaviors"], evidence, "evidenceId")
+    ids(report["runs"])
+    numbers = Counter(run["variant"] for run in report["runs"])
+    require(numbers["baseline"] == numbers["candidate"] == request.runs and numbers["ablated"] in (0, request.runs))
+    for run in report["runs"]:
+        require(run["variant"] in VARIANTS and type(run["completed"]) is bool and set(run["behaviorIds"]) <= behaviors)
+
+    attribution = report["attribution"]
+    if attribution["status"] == "isolated":
+        require(bool(numbers["ablated"] and attribution["file"] and attribution["patch"]))
+        require(1 <= attribution["startLine"] <= attribution["endLine"])
+    references([attribution] if "evidenceId" in attribution else [], evidence, "evidenceId")
+    references(report["timeline"], evidence, "evidenceId")
+    graph = report["graph"]
+    nodes = ids(graph["nodes"])
+    references(graph["nodes"] + graph["edges"], evidence, "evidenceId")
+    references([item for item in graph["nodes"] if item["type"] == "behavior"], behaviors, "behaviorId")
+    references(graph["edges"], nodes, "from")
+    references(graph["edges"], nodes, "to")

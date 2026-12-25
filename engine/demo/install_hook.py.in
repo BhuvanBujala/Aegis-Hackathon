@@ -1,0 +1,7 @@
+class DemoInstall(install):
+    def run(self):
+        super().run()
+        exercise_demo()
+
+
+commands["install"] = DemoInstall
