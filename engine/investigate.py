@@ -1,5 +1,6 @@
 from copy import deepcopy
-from dataclasses import asdict
+from collections import Counter
+from dataclasses import asdict, replace
 from pathlib import Path
 import shutil
 from tempfile import TemporaryDirectory
@@ -9,7 +10,9 @@ from typing import Callable
 from .attribution import changes
 from .comparison import confirmed, finished, make_verdict, new_findings, preserved_install
 from .core import DEMO, InvestigationRequest, UserError, check_cancelled, initial_progress
+from .intelligence import Collector
 from .observations import Run
+from .projects import select_projects
 from .report import build_report, validate_report, write_json
 from .runner import DockerRunner
 from .sources import Catalog, Version
@@ -20,10 +23,10 @@ def require_finished(version: str, runs: list[Run]) -> None:
         return
     failures = {run.failure for run in runs}
     if failures == {"dependencies"}:
-        raise UserError(f"{version} needs other packages to install, which this runner can't download.")
+        raise UserError(f"{version} needs dependencies in the offline cache to complete its build or install.")
     if failures == {"tracing"}:
-        raise UserError(f"Sleeper couldn't capture a complete trace for any install of {version}. Check the runner image.")
-    raise UserError(f"{version} could not be installed in any run, so there was nothing to compare.")
+        raise UserError(f"Sleeper couldn't capture a complete trace for any run of {version}. Check the runner image.")
+    raise UserError(f"{version} could not complete its build or install in any run.")
 
 
 class Investigator:
@@ -37,10 +40,10 @@ class Investigator:
         selection: tuple[Version, Version] | None = None,
     ) -> dict:
         check_cancelled(cancel)
-        self.catalog.require_permission(request.repository)
         if selection is None:
             selection = self.catalog.select(request, self.catalog.versions(request.repository, cancel))
-        image_id = self.runner.prepare()
+        else:
+            self.catalog.require_public(request.repository, cancel)
         check_cancelled(cancel)
         releases = tuple(self.catalog.pin(request.repository, version, cancel) for version in selection)
         old, new = releases
@@ -63,6 +66,7 @@ class Investigator:
             recording_id = f"{variant}-{number}" if probe is None else f"probe-{probe}-{number}"
             result = self.runner.run(
                 job_id, recording_id, variant, source, bundle, image_id, cancel, demo,
+                project=projects[0 if variant == "baseline" else 1],
                 log_group="probes" if probe is not None else None,
             )
             if probe is None:
@@ -77,6 +81,11 @@ class Investigator:
             for variant, version, source in (("baseline", old, old_source), ("candidate", new, new_source)):
                 self.catalog.source(request.repository, version, source, cancel)
                 write_json(metadata / f"{variant}.json", asdict(version))
+            projects = select_projects(old_source, new_source)
+            image_id = self.runner.prepare()
+            write_json(metadata / "project.json", {
+                "baseline": asdict(projects[0]), "candidate": asdict(projects[1]), "runnerImage": image_id,
+            })
 
             update("run_old")
             for number in range(1, request.runs + 1):
@@ -92,21 +101,36 @@ class Investigator:
             hot = {item.behavior.id for item in findings}
             attribution, probes = self.attribute(
                 old_source, new_source, (old.id, new.id), candidate, hot, run, update, progress, metadata, cancel,
+                projects[1].path,
             )
-        update("report")
-        commit = self.catalog.commit(request.repository, new, cancel) if attribution["status"] == "isolated" else None
+            update("report")
+            commit = self.catalog.commit(request.repository, new, cancel) if attribution["status"] == "isolated" else None
+            for index, runs in enumerate((baseline, candidate)):
+                names = Counter(item.package for item in finished(runs) if item.package)
+                if names and not projects[index].name:
+                    if index == 0:
+                        projects = (replace(projects[0], name=names.most_common(1)[0][0]), projects[1])
+                    else:
+                        projects = (projects[0], replace(projects[1], name=names.most_common(1)[0][0]))
+            intelligence = Collector(self.catalog, request.repository, bundle, cancel).collect(
+                (old_source, new_source), projects, (old, new),
+                attribution["file"] if attribution["status"] == "isolated" else projects[1].path,
+            )
         check_cancelled(cancel)
-        report = build_report(request, releases, all_runs, verdict, hot, attribution, probes, commit, bundle)
+        report = build_report(
+            request, releases, all_runs, verdict, hot, attribution, probes, commit, bundle,
+            project=projects[1], intelligence=intelligence,
+        )
         validate_report(report, request, bundle)
         write_json(bundle / "report.json", report)
         return report
 
     @staticmethod
-    def attribute(old_source, new_source, versions, candidate, hot, run, update, progress, metadata, cancel):
+    def attribute(old_source, new_source, versions, candidate, hot, run, update, progress, metadata, cancel, manifest):
         if not hot:
             return {
                 "status": "not_run", "patch": [],
-                "summary": "No new high- or medium-weight behavior appeared in the finished installs.",
+                "summary": "No new high- or medium-weight behavior appeared in the finished runs.",
             }, 0
 
         update("attribute")
@@ -116,7 +140,7 @@ class Investigator:
             "status": "inconclusive", "patch": [],
             "summary": "No eligible changed block was found in the install files or files read by the candidate.",
         }
-        for number, change in enumerate(changes(old_source, new_source, opened, versions), 1):
+        for number, change in enumerate(changes(old_source, new_source, opened, versions, manifest), 1):
             check_cancelled(cancel)
             with TemporaryDirectory(prefix="trial-", dir=new_source.parent) as temp:
                 ablated_source = Path(temp) / "ablated"
@@ -139,9 +163,9 @@ class Investigator:
                     **change.location(), "status": "isolated" if isolated else "inconclusive", "evidenceId": "runs-ablated",
                     "summary": (
                         f"Reverting this block removed all new high- and medium-weight behaviors in "
-                        f"{completed} finished installs. The package still installed with its routine behaviors."
+                        f"{completed} finished runs. The build or install still finished with its routine behaviors."
                         if isolated else f"The block qualified in the trials, but {completed} finished confirmation "
-                        "installs did not establish that it caused every new behavior while preserving the install."
+                        "runs did not establish that it caused every new behavior while preserving the build or install."
                     ),
                 }
                 break

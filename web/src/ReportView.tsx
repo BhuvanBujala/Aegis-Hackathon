@@ -19,13 +19,15 @@ const CAUSE_TITLE = { isolated: 'What caused it', inconclusive: 'The cause is un
 
 const day = (iso: string) => new Date(iso).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }) + ' UTC'
 
-function download(report: Report) {
-  const url = URL.createObjectURL(new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }))
+function download(report: Report, blob: Blob, extension: 'json' | 'pdf') {
+  const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = `aegis-${report.subject.name}-${report.subject.candidate}.json`.replace(/[^\w.-]+/g, '_')
+  link.download = `aegis-${report.subject.name}-${report.subject.candidate}.${extension}`.replace(/[^\w.-]+/g, '_')
+  document.body.append(link)
   link.click()
-  URL.revokeObjectURL(url)
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 30_000)
 }
 
 /** Copies text and says so. If the browser refuses, it says that too. */
@@ -63,7 +65,21 @@ function Decision({ report }: { report: Report }) {
 
 export function ReportView({ report, banner, actions, view = 'graph', onView }: { report: Report; banner: boolean; actions?: ReactNode; view?: string; onView?: (view: 'graph' | 'report') => void }) {
   const { subject, verdict } = report
+  const [pdfState, setPdfState] = useState<'preparing' | 'failed'>()
   const showGraph = view !== 'report'
+
+  const downloadJson = () => download(report, new Blob([JSON.stringify(report, null, 2)], { type: 'application/json' }), 'json')
+  const downloadPdf = async () => {
+    setPdfState('preparing')
+    try {
+      const { createReportPdf } = await import('./reportPdf')
+      download(report, await createReportPdf(report), 'pdf')
+      setPdfState(undefined)
+    } catch {
+      setPdfState('failed')
+    }
+  }
+
   return (
     <div className={showGraph ? 'workspace fill' : 'workspace'}>
       <header className={`case-head ${verdict.status.toLowerCase()}`}>
@@ -77,8 +93,16 @@ export function ReportView({ report, banner, actions, view = 'graph', onView }: 
             <button type="button" aria-pressed={showGraph} onClick={() => onView?.('graph')}><Waypoints />Graph</button>
             <button type="button" aria-pressed={!showGraph} onClick={() => onView?.('report')}><FileText />Report</button>
           </div>
-          <div className="button-row">{actions}<CopyButton small label="Copy summary" text={() => summaryOf(report)} /><button type="button" className="button small" onClick={() => download(report)}><Download />Download report</button></div>
+          <div className="button-row">
+            {actions}
+            <CopyButton small label="Copy summary" text={() => summaryOf(report)} />
+            <button type="button" className="button small" onClick={downloadJson}><Download />Download JSON</button>
+            <button type="button" className="button small" disabled={pdfState === 'preparing'} onClick={downloadPdf}>
+              <Download /><span aria-live="polite">{pdfState === 'preparing' ? 'Preparing PDF' : 'Download PDF'}</span>
+            </button>
+          </div>
         </div>
+        {pdfState === 'failed' && <p className="error" role="alert">The PDF couldn't be generated. Try Download PDF again.</p>}
       </header>
       {showGraph ? <GraphView report={report} /> : <Document report={report} />}
     </div>
@@ -89,10 +113,26 @@ const Toggle = ({ title, id, children }: { title: string; id: string; children: 
   <details className="block" open id={id}><summary><h2>{title}</h2></summary><div className="block-body">{children}</div></details>
 )
 
+function EvidenceList({ entries }: { entries: Report['evidence'] }) {
+  return <ul className="plain evidence">
+    {entries.map(entry => {
+      const url = safeUrl(entry.url)
+      return (
+        <li key={entry.id} id={`evidence-${entry.id}`}>
+          <strong>{entry.title}.</strong> {entry.detail}
+          <code>{url ? <a href={url} rel="noreferrer">{entry.source}</a> : entry.source}</code>
+        </li>
+      )
+    })}
+  </ul>
+}
+
 export function Document({ report }: { report: Report }) {
   const { subject, verdict, attribution: cause, narrative } = report
   const [removed, setRemoved] = useState(false)
   const fresh = report.behaviors.filter((b) => isNew(report, b.id))
+  const publicEvidence = report.evidence.filter(entry => entry.id.startsWith('osint-'))
+  const runEvidence = report.evidence.filter(entry => !entry.id.startsWith('osint-'))
   const lines = `lines ${cause.startLine} to ${cause.endLine}`
 
   // A link to evidence has to work even when that block is closed.
@@ -167,14 +207,8 @@ export function Document({ report }: { report: Report }) {
       )}
 
       <Toggle title="What this didn't cover" id="limits"><ul className="plain">{report.limits.map((l) => <li key={l}>{l}</li>)}</ul></Toggle>
-      <Toggle title="Evidence" id="evidence">
-        <ul className="plain evidence">
-          {report.evidence.map((e) => {
-            const url = safeUrl(e.url)
-            return <li key={e.id} id={`evidence-${e.id}`}><strong>{e.title}.</strong> {e.detail}<code>{url ? <a href={url} rel="noreferrer">{e.source}</a> : e.source}</code></li>
-          })}
-        </ul>
-      </Toggle>
+      {publicEvidence.length > 0 && <Toggle title="Public release evidence" id="release-evidence"><EvidenceList entries={publicEvidence} /></Toggle>}
+      <Toggle title="Evidence" id="evidence"><EvidenceList entries={runEvidence} /></Toggle>
     </article>
   )
 }

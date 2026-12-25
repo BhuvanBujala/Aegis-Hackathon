@@ -4,14 +4,15 @@ import tarfile
 from tempfile import TemporaryDirectory
 from threading import Event
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from engine.attribution import changes
 from engine.comparison import confirmed, fisher_greater, make_verdict, new_findings
-from engine.core import DEMO, InvestigationRequest, UserError
+from engine.core import InvestigationRequest, UserError
+from engine.investigate import Investigator
 from engine.jobs import Jobs, RESTARTED
 from engine.observations import Behavior, Run, observe
-from engine.sources import Catalog, demo_source, extract_source
+from engine.sources import Catalog, Version, demo_source, extract_source
 
 
 def run(variant, index, *observed, complete=True):
@@ -112,7 +113,8 @@ class SourcesTest(unittest.TestCase):
             )
 
     def test_pins_an_annotated_release_tag(self):
-        catalog = Catalog(["owner/repo"])
+        catalog = Catalog()
+        public = {"private": False, "visibility": "public"}
         releases = [
             {"tag_name": "v1.1", "published_at": "2026-11-01T00:00:00Z"},
             {"tag_name": "v1.2", "published_at": "2026-12-01T00:00:00Z"},
@@ -120,13 +122,40 @@ class SourcesTest(unittest.TestCase):
         annotated = {"object": {"type": "tag", "sha": "a" * 40}}
         peeled = {"object": {"type": "commit", "sha": "b" * 40}}
         tags = [{"name": "v1.1", "commit": {"sha": "c" * 40}}]
-        with patch.object(catalog, "_api", side_effect=[releases, tags, annotated, peeled]) as api:
+        with patch.object(catalog, "_api", side_effect=[public, releases, tags, annotated, peeled]) as api:
             candidate, baseline = catalog.versions("owner/repo")
             self.assertEqual((candidate.id, baseline.id), ("1.2", "1.1"))
             self.assertEqual(baseline.sha, "c" * 40)
             pinned = catalog.pin("owner/repo", candidate, Event())
             self.assertEqual(pinned.sha, "b" * 40)
-            self.assertEqual(api.call_args_list[2].args[1], "/git/ref/tags/v1.2")
+            self.assertEqual(api.call_args_list[0].args[1], "")
+            self.assertEqual(api.call_args_list[3].args[1], "/git/ref/tags/v1.2")
+
+    def test_refuses_nonpublic_repos_before_listing_versions(self):
+        catalog = Catalog(token="test-token")
+        for info in ({"private": True, "visibility": "private"}, {"private": False, "visibility": "internal"}):
+            with self.subTest(info=info), patch.object(catalog, "_api", return_value=info) as api:
+                with self.assertRaises(UserError) as error:
+                    catalog.versions("owner/repo")
+                self.assertEqual(error.exception.status, 404)
+                api.assert_called_once()
+                self.assertEqual(api.call_args.args[1], "")
+
+    def test_rechecks_visibility_for_selected_versions_before_preparing_docker(self):
+        catalog = Catalog()
+        runner = Mock()
+        selected = (
+            Version("1.1", "v1.1", "2026-11-01T00:00:00Z"),
+            Version("1.2", "v1.2", "2026-12-01T00:00:00Z"),
+        )
+        request = InvestigationRequest("owner/repo", "1.1", "1.2", 10)
+        with TemporaryDirectory() as directory:
+            investigator = Investigator(catalog, runner, Path(directory))
+            with patch.object(catalog, "_api", return_value={"private": True, "visibility": "private"}):
+                with self.assertRaises(UserError) as error:
+                    investigator.investigate("test-id", request, lambda _: None, Event(), selected)
+            self.assertEqual(error.exception.status, 404)
+            runner.prepare.assert_not_called()
 
 
 class BlockingRunner:
@@ -139,7 +168,7 @@ class BlockingRunner:
 
 class BlockingInvestigator:
     def __init__(self):
-        self.catalog = Catalog([])
+        self.catalog = Catalog()
         self.runner = BlockingRunner()
 
     def investigate(self, _id, _request, _progress, cancel, _selection):
@@ -149,7 +178,7 @@ class BlockingInvestigator:
 
 class JobsTest(unittest.TestCase):
     def test_queue_cancel_and_restart(self):
-        request = InvestigationRequest.parse({"repository": DEMO, "baseline": "1.4.2", "candidate": "1.4.3", "runs": 10})
+        request = InvestigationRequest("public-owner/python-package", "1.4.2", "1.4.3", 10)
         with TemporaryDirectory() as directory:
             folder = Path(directory)
             engine = BlockingInvestigator()

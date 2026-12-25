@@ -84,22 +84,22 @@ def make_verdict(baseline: list[Run], candidate: list[Run], versions: tuple[str,
 
     reasons = [
         f"{item.behavior.label} appeared in {item.seen} of {new_count} finished "
-        f"{candidate_version} installs and 0 of {old_count} finished {baseline_version} installs."
+        f"{candidate_version} runs and 0 of {old_count} finished {baseline_version} runs."
         for item in findings[:2]
     ]
     if low_completion:
-        reasons.append(f"{old_count} of {expected} baseline installs and {new_count} of {expected} candidate installs finished.")
+        reasons.append(f"{old_count} of {expected} baseline runs and {new_count} of {expected} candidate runs finished.")
     if status == "PASS":
-        headline = f"No verdict rule triggered in the recorded installs of {candidate_version}."
+        headline = f"No verdict rule triggered in the recorded runs of {candidate_version}."
         reasons.append(
             f"No new high- or medium-weight behavior appeared in {new_count} finished candidate "
-            f"installs compared with {old_count} finished baseline installs."
+            f"runs compared with {old_count} finished baseline runs."
         )
     elif status == "INCONCLUSIVE":
-        headline = f"The recorded installs of {candidate_version} could not establish a clear result."
+        headline = f"The recorded runs of {candidate_version} could not establish a clear result."
     else:
         label = findings[0].behavior.label
-        headline = f"Installing {candidate_version} {label[0].lower() + label[1:]}."
+        headline = f"Version {candidate_version} {label[0].lower() + label[1:]} during the recorded runs."
     return {"status": status, "headline": headline, "reasons": reasons}
 
 

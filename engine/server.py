@@ -9,7 +9,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 
-from .core import RUN_OPTIONS, InvestigationRequest, UserError, repository_name
+from .core import DEMO, RUN_OPTIONS, InvestigationRequest, UserError, repository_name
 from .investigate import Investigator
 from .jobs import Jobs, data_lock
 
@@ -74,7 +74,7 @@ def create_app(investigator: Investigator, data_dir: Path, allowed_origins: list
 
     @app.get("/info")
     def info():
-        return {"name": "Sleeper", "version": "0.1.0", "runOptions": list(RUN_OPTIONS), "exampleRepositories": catalog.examples}
+        return {"name": "Sleeper", "version": "0.1.0", "runOptions": list(RUN_OPTIONS), "exampleRepositories": [DEMO]}
 
     @app.get("/repositories/{owner}/{name}/versions")
     def versions(owner: str, name: str):

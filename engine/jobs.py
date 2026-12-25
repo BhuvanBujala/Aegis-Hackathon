@@ -100,7 +100,6 @@ class Jobs:
 
     def start(self, request: InvestigationRequest) -> dict:
         catalog = self.investigator.catalog
-        catalog.require_permission(request.repository)
         cached = catalog.cached(request.repository)
         selection = catalog.select(request, cached) if cached is not None else None
         job = {

@@ -9,16 +9,16 @@ import subprocess
 from threading import Event
 from time import monotonic
 
-from .core import Cancelled, UserError, check_cancelled
+from .core import UserError, check_cancelled
 from .observations import Run, observe
+from .projects import Project
 
 
-IMAGE = "sleeper-runner:0.1.0"
+IMAGE = "sleeper-runner:0.2.0"
 STORE_LABEL = "org.aegis.sleeper.store"
 JOB_LABEL = "org.aegis.sleeper.job"
 DOCKER_ERROR = "The test containers couldn't start. Start Docker with Linux containers and try again."
 CLEANUP_ERROR = "Docker couldn't confirm that the test container stopped. Check Docker before running another investigation."
-INSTALL_SECONDS = 50
 CONTAINER_ID = re.compile(r"[0-9a-f]{12,64}")
 IMAGE_ID = re.compile(r"sha256:[0-9a-f]{64}")
 PROXIES = ("HTTP_PROXY", "HTTPS_PROXY", "FTP_PROXY", "ALL_PROXY", "NO_PROXY")
@@ -35,9 +35,10 @@ def mount(path: Path, target: str) -> str:
 
 
 class DockerRunner:
-    def __init__(self, data_dir: Path, image: str = IMAGE):
+    def __init__(self, data_dir: Path, image: str = IMAGE, cache_dir: Path | None = None):
         self.store = sha256(str(data_dir.resolve()).encode()).hexdigest()[:24]
         self.image = image
+        self.cache_dir = cache_dir.resolve() if cache_dir else None
         self._cleanup_needed = True
 
     @staticmethod
@@ -66,8 +67,8 @@ class DockerRunner:
             '{{.Id}} {{index .Config.Labels "org.aegis.sleeper.runner"}}', self.image,
         )
         info = found.stdout.decode("ascii", errors="replace").strip().split()
-        if found.returncode or len(info) != 2 or not IMAGE_ID.fullmatch(info[0]) or info[1] != "0.1":
-            raise UserError("Build the Sleeper runner image before starting an investigation.", 503)
+        if found.returncode or len(info) != 2 or not IMAGE_ID.fullmatch(info[0]) or info[1] != "0.2":
+            raise UserError("Build the current Sleeper runner image before starting an investigation.", 503)
         return info[0]
 
     def remove(self, name: str) -> None:
@@ -82,22 +83,23 @@ class DockerRunner:
 
     def run(
         self, job_id: str, run_id: str, variant: str, source: Path, bundle: Path,
-        image_id: str, cancel: Event, demo: bool, *, log_group: str | None = None,
+        image_id: str, cancel: Event, demo: bool, *, project: Project, log_group: str | None = None,
     ) -> Run:
         check_cancelled(cancel)
         name = f"sleeper-{job_id}-{run_id}"
         resolv = Path(__file__).with_name("container") / "resolv.conf"
+        memory = f"{project.profile.memory}m"
         command = [
             "create", "--pull=never", "--name", name, "--hostname", "sleeper",
             "--label", f"{STORE_LABEL}={self.store}", "--label", f"{JOB_LABEL}={job_id}",
             "--network=none", "--ipc=private", "--read-only", "--no-healthcheck",
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges:true", "--log-driver=none",
-            "--memory=512m", "--memory-swap=512m", "--cpus=1", "--pids-limit=128",
-            "--ulimit", "nofile=256:256",
-            "--tmpfs", "/work:rw,nosuid,nodev,size=192m,mode=0755",
-            "--tmpfs", "/tmp:rw,nosuid,nodev,size=64m,mode=1777",
-            "--tmpfs", "/recordings:rw,nosuid,nodev,noexec,size=16m,mode=0700",
+            f"--memory={memory}", f"--memory-swap={memory}", "--cpus=1", "--pids-limit=192",
+            "--ulimit", "nofile=512:512",
+            "--tmpfs", "/work:rw,nosuid,nodev,size=512m,mode=0755",
+            "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m,mode=1777",
+            "--tmpfs", "/recordings:rw,nosuid,nodev,noexec,size=28m,mode=0700",
             "--mount", mount(source.resolve(), "/src"),
             "--mount", mount(resolv.resolve(), "/etc/resolv.conf"),
         ]
@@ -105,19 +107,28 @@ class DockerRunner:
             command.extend(("--cap-add", capability))
         for proxy in PROXIES:
             command.extend(("--env", f"{proxy}=", "--env", f"{proxy.lower()}="))
-        command.extend((image_id, str(INSTALL_SECONDS), "demo" if demo else "package"))
+        if self.cache_dir is not None:
+            cache = (self.cache_dir / project.profile.key).resolve()
+            if not cache.is_relative_to(self.cache_dir):
+                raise UserError("The dependency cache must stay within its configured directory.")
+            if cache.is_dir():
+                command.extend(("--mount", mount(cache, "/dependencies")))
+        command.extend((
+            image_id, str(project.profile.seconds), "demo" if demo else "package",
+            project.profile.key, project.folder, project.manifest,
+        ))
 
         try:
             created = self.docker(*command, timeout=6)
             if created.returncode:
                 raise UserError(DOCKER_ERROR, 503)
             check_cancelled(cancel)
-            recording = self.record(name, cancel)
+            recording = self.record(name, cancel, project.profile.seconds)
         finally:
             self.remove(name)
         check_cancelled(cancel)
 
-        run = observe(run_id, variant, recording)
+        run = observe(run_id, variant, recording, project.profile.key)
         trace = recording.get("trace")
         trace_name = None
         if trace:
@@ -130,13 +141,14 @@ class DockerRunner:
             json.dump({
                 **run.public(), "failure": run.failure, "package": run.package, "trace": trace_name,
                 "networkIsolated": recording.get("networkIsolated"), "network": recording.get("network", {}),
+                "profile": project.profile.key,
                 "behaviors": [behavior.__dict__ for behavior in run.behaviors.values()],
             }, output)
             output.write("\n")
         return run
 
-    def record(self, name: str, cancel: Event) -> dict:
-        deadline = monotonic() + INSTALL_SECONDS + 12
+    def record(self, name: str, cancel: Event, seconds: int) -> dict:
+        deadline = monotonic() + seconds + 12
         try:
             with subprocess.Popen(
                 ["docker", "start", "--attach", name], stdout=subprocess.PIPE, stderr=subprocess.PIPE,

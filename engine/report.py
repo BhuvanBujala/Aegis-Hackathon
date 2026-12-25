@@ -2,12 +2,17 @@ from collections import Counter
 from datetime import datetime
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 from .comparison import finished
 from .core import InvestigationRequest, UserError, VARIANTS, utc_stamp
 from .observations import Run
+from .projects import Project
 from .sources import Commit, Version
+
+if TYPE_CHECKING:
+    from .intelligence import Intelligence
 
 
 def write_json(path: Path, value: dict) -> None:
@@ -55,18 +60,23 @@ def remediation(verdict: str, baseline: str) -> list[dict]:
                  "why": "The candidate showed a behavior that triggered a review rule."}]
     if verdict == "INCONCLUSIVE":
         return [{"action": "Repeat the investigation before relying on this result.",
-                 "why": "The completed installs did not establish a clear result."}]
+                 "why": "The completed runs did not establish a clear result."}]
     return []
 
 
 def build_report(
     request: InvestigationRequest, versions: tuple[Version, Version], runs: list[Run],
     verdict: dict, hot: set[str], attribution: dict, probes: int, commit: Commit | None, bundle: Path,
+    *, project: Project, intelligence: "Intelligence",
 ) -> dict:
     old, new = versions
     metadata = bundle / "metadata"
-    evidence = []
-    timeline = []
+    evidence = [{
+        "id": "runner-profile", "title": f"{project.profile.ecosystem} environment",
+        "detail": f"Ran {project.profile.build} from {project.path} in network-isolated containers.",
+        "source": "metadata/project.json",
+    }]
+    timeline = list(intelligence.timeline)
     accounts = []
     commits = []
     files = []
@@ -82,7 +92,7 @@ def build_report(
         selected = [run for run in runs if run.variant == variant]
         if selected:
             evidence.append({
-                "id": f"runs-{variant}", "title": f"{len(selected)} {variant} installs",
+                "id": f"runs-{variant}", "title": f"{len(selected)} {variant} runs",
                 "detail": f"{len(finished(selected))} finished. The evidence includes observations and trace file names.",
                 "source": f"runs/{variant}.jsonl",
             })
@@ -170,25 +180,26 @@ def build_report(
     return {
         "schemaVersion": "0.1", "provenance": "recorded", "generatedAt": utc_stamp(),
         "subject": {
-            "name": names.most_common(1)[0][0] if names else request.repository.split("/")[1],
-            "ecosystem": "Python", "baseline": old.id, "candidate": new.id,
+            "name": names.most_common(1)[0][0] if names else (project.name or request.repository.split("/")[1]),
+            "ecosystem": project.profile.ecosystem, "baseline": old.id, "candidate": new.id,
         },
         "verdict": verdict,
         "behaviors": behaviors,
         "runs": [run.public() for run in runs],
         "attribution": attribution,
-        "evidence": evidence,
+        "evidence": evidence + intelligence.evidence,
         "timeline": sorted(timeline, key=lambda item: datetime.fromisoformat(item["at"].replace("Z", "+00:00"))),
         "graph": {"nodes": accounts + commits + files + version_nodes + behavior_nodes + list(hosts.values()), "edges": edges},
-        "contributorSignals": [],
+        "contributorSignals": intelligence.contributors,
         "narrative": None,
         "remediation": remediation(verdict["status"], old.id),
         "limits": [
-            "Only Python source installation was exercised. Imports and normal use were outside these runs.",
-            "Installs were time-limited and ran without dependency downloads. Only finished runs count toward comparisons.",
+            f"The runner exercised {project.profile.build}. Starting the application and running its tests were outside this comparison.",
+            "Builds and installs were time-limited and ran offline. Only finished runs count toward comparisons.",
             "Network evidence comes from a private loopback simulation and recorded connection attempts.",
             "A limited set of system calls was recorded. Behavior that depends on a later trigger or a real remote response can be missed.",
-            "Attribution tests individual changed blocks in install files and files read by the installer.",
+            "Attribution tests individual changed blocks in build descriptors and files read by the runner.",
+            *intelligence.limits,
         ],
     }
 
@@ -225,6 +236,7 @@ def validate_report(report: dict, request: InvestigationRequest, bundle: Path) -
         require(1 <= attribution["startLine"] <= attribution["endLine"])
     references([attribution] if "evidenceId" in attribution else [], evidence, "evidenceId")
     references(report["timeline"], evidence, "evidenceId")
+    references(report["contributorSignals"], evidence, "evidenceId")
     graph = report["graph"]
     nodes = ids(graph["nodes"])
     references(graph["nodes"] + graph["edges"], evidence, "evidenceId")

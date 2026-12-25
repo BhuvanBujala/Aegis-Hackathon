@@ -8,7 +8,7 @@ INSTALL_FILES = ("setup.py", "pyproject.toml", "setup.cfg")
 MAX_BLOCKS = 12
 MAX_FILE_SIZE = 64 * 1024
 MAX_LINES = 3000
-VERSION_LINE = re.compile(r"""^(\s*(?:__version__|version)\s*=\s*["'])([^"']+)(["'].*)$""")
+VERSION_LINE = re.compile(r"""^(\s*(?:(?:__version__|version)\s*=\s*["']|"version"\s*:\s*"))([^"']+)(["'].*)$""")
 
 
 @dataclass(frozen=True)
@@ -54,14 +54,18 @@ def patch_line(kind: str, index: int, lines: list[str]) -> dict:
     return {"type": kind, "line": index + 1, "text": lines[index].rstrip("\r\n")}
 
 
-def changes(baseline: Path, candidate: Path, opened: set[str], versions: tuple[str, str]):
+def changes(baseline: Path, candidate: Path, opened: set[str], versions: tuple[str, str], manifest: str = ""):
     # Walk only files in the unpacked candidate. Trace paths may be arbitrary.
     inputs = {
         path.relative_to(candidate).as_posix()
         for path in candidate.rglob("*")
-        if path.is_file() and (path.relative_to(candidate).as_posix() in opened or path.name in INSTALL_FILES)
+        if path.is_file() and (
+            path.relative_to(candidate).as_posix() in opened or path.name in INSTALL_FILES
+            or path.relative_to(candidate).as_posix() == manifest
+        )
     }
     order = sorted(inputs, key=lambda name: (
+        name != manifest,
         INSTALL_FILES.index(Path(name).name) if Path(name).name in INSTALL_FILES else len(INSTALL_FILES),
         name.count("/"), name,
     ))

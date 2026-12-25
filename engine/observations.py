@@ -127,7 +127,7 @@ def readable_path(value: str) -> str:
     return "".join(character if character.isprintable() else "?" for character in value)[:160]
 
 
-def observe(run_id: str, variant: str, recording: dict) -> Run:
+def observe(run_id: str, variant: str, recording: dict, profile: str = "python") -> Run:
     behaviors = {}
     opened = set()
     network = recording.get("network", {})
@@ -148,11 +148,14 @@ def observe(run_id: str, variant: str, recording: dict) -> Run:
         ):
             add("startup-write", f"Writes {label}", "Writes to a location where code can run later.", label)
         elif path.startswith("/work/install/"):
-            add("install-write", "Writes to site-packages", "Writes files under pip's isolated install prefix.")
+            if profile == "python":
+                add("install-write", "Writes to site-packages", "Writes files under pip's isolated install prefix.")
+            else:
+                add("install-write", "Writes build or install output", "Writes files under the project's isolated output directory.")
         elif path.startswith(("/work/source/", "/tmp/")) or path in ("/work/source", "/tmp"):
             add("build-write", "Writes build or temporary files", "Creates or updates files in the build and scratch directories.")
-        elif path.startswith("/work/home/.cache/pip/"):
-            add("cache-write", "Writes to the pip cache", "Updates a file in pip's cache directory.")
+        elif path.startswith(("/work/cache/", "/work/home/.cache/")):
+            add("cache-write", "Writes to the build cache", "Updates a file in the isolated toolchain cache.")
         elif not path.startswith("/work/pip-results/"):
             add("other-write", f"Writes {label}", "Writes outside the install, build and scratch directories.", label)
 
@@ -198,7 +201,7 @@ def observe(run_id: str, variant: str, recording: dict) -> Run:
         elif call in ("execve", "execveat") and result == "0":
             program = readable_path(posixpath.basename(operand(args)))
             if program and program != "setpriv" and not re.fullmatch(r"python(?:\d+(?:\.\d+)*)?", program):
-                add("process", f"Starts {program}", "Successfully started an executable during installation.", program)
+                add("process", f"Starts {program}", "Successfully started an executable during the recorded run.", program)
         elif call in MODIFY_CALLS and result == "0":
             wrote(operand(args, MODIFY_CALLS[call]))
 

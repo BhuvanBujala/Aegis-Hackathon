@@ -49,6 +49,18 @@ test('only web links are clickable', () => {
   expect(safeUrl('https://example.com/x')).toBe('https://example.com/x')
 })
 
+test('public release evidence links to the recorded source', () => {
+  const report = sample()
+  report.evidence.push({
+    id: 'osint-review', title: 'Public review', detail: 'Approved.', source: 'metadata/osint-review.json',
+    url: 'https://github.com/example/project/pull/1#pullrequestreview-1',
+  })
+  render(<ReportView banner view="report" report={parseReport(report)} />)
+  expect(screen.getByRole('heading', { name: 'Public release evidence' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'metadata/osint-review.json' }).getAttribute('href'))
+    .toBe('https://github.com/example/project/pull/1#pullrequestreview-1')
+})
+
 test('removing the change clears the new behavior, and it can be put back', async () => {
   render(<ReportView banner view="report" report={sample()} />)
   const row = () => screen.getByRole('row', { name: /Reads ~\/.aws/ }).textContent

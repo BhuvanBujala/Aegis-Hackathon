@@ -395,7 +395,7 @@ A finished investigation carries one report. This one is shortened: it shows one
 | --- | --- |
 | `schemaVersion` | Always the text `"0.1"`, not a number |
 | `provenance` | `recorded` for real runs. `sample` for anything made up, which shows a banner |
-| `subject` | `name` is the package name as pip knows it. `ecosystem` is `"Python"`. The versions are the same text the site sent |
+| `subject` | `name` is the package name when available, or the repository name. `ecosystem` identifies the selected build profile. The versions are the same text the site sent |
 | `verdict.status` | `PASS`, `REVIEW`, `BLOCK` or `INCONCLUSIVE` |
 | `verdict.headline` | One plain sentence saying what the update does. It is the title of the page |
 | `verdict.reasons` | One to three sentences with the counts |
@@ -620,7 +620,7 @@ Skip a signal if there is too little history to say what is usual. State facts, 
 7. Build GitHub addresses yourself from the owner and name. Never fetch an address someone typed.
 8. Start programs with a list of arguments. Never build a shell command out of text.
 9. Refuse a `POST` that has an `Origin` header which isn't your website, and a `POST /investigations` that isn't `application/json`. Otherwise any page open in the same browser could start or cancel runs.
-10. Only test packages the team owns or has permission to test.
+10. Verify that a GitHub repository is public before running its source. The bundled local demo is also eligible.
 
 ## 10. Jobs, cancelling and failures (Suggested)
 
@@ -634,7 +634,7 @@ Messages people will see:
 | --- | --- |
 | Repository not found | No public repository called owner/name was found on GitHub. |
 | GitHub's limit reached | GitHub is limiting requests right now. Try again in a few minutes. |
-| Not a Python package | This repository has no setup.py or pyproject.toml, so it can't be checked yet. |
+| Missing a shared build entry point | Select versions that share a supported build manifest. See the [runner coverage](../engine/README.md). |
 | It needs other packages | 1.4.3 needs other packages to install, and this version of Aegis can't check that yet. |
 | Install fails every time | 1.4.3 could not be installed, so there was nothing to compare. |
 | Docker isn't running | The test containers couldn't start. Start Docker on the server and try again. |

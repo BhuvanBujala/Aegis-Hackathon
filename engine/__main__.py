@@ -6,7 +6,7 @@ import sys
 from threading import Event
 from uuid import uuid4
 
-from .core import RUN_OPTIONS, InvestigationRequest, UserError, repository_name
+from .core import RUN_OPTIONS, InvestigationRequest, UserError
 from .investigate import Investigator
 from .jobs import data_lock
 from .runner import DockerRunner
@@ -26,24 +26,22 @@ def main() -> int:
     args = parser.parse_args()
 
     data_dir = Path(os.environ.get("AEGIS_DATA_DIR", Path(__file__).with_name(".data"))).resolve()
+    cache_dir = os.environ.get("AEGIS_DEPENDENCY_CACHE_DIR")
+    cache = Path(cache_dir) if cache_dir else None
     try:
-        approved = [
-            repository_name(repository.strip())
-            for repository in os.environ.get("AEGIS_ALLOWED_REPOSITORIES", "").split(",") if repository.strip()
-        ]
-        catalog = Catalog(approved, os.environ.get("AEGIS_GITHUB_TOKEN"))
+        catalog = Catalog(os.environ.get("AEGIS_GITHUB_TOKEN"), proxy_url=os.environ.get("AEGIS_GITHUB_PROXY"))
         if args.command == "check":
             request = InvestigationRequest.parse(vars(args))
             cli_dir = data_dir / "cli"
             with data_lock(cli_dir):
-                investigator = Investigator(catalog, DockerRunner(cli_dir), data_dir / "evidence")
+                investigator = Investigator(catalog, DockerRunner(cli_dir, cache_dir=cache), data_dir / "evidence")
                 report = investigator.investigate(f"cli_{uuid4().hex}", request, lambda _: None, Event())
             print(json.dumps(report, indent=2))
         else:
             import uvicorn
             from .server import create_app
 
-            investigator = Investigator(catalog, DockerRunner(data_dir), data_dir / "evidence")
+            investigator = Investigator(catalog, DockerRunner(data_dir, cache_dir=cache), data_dir / "evidence")
             uvicorn.run(
                 create_app(investigator, data_dir), host="127.0.0.1", port=getattr(args, "port", 8000),
                 access_log=False, proxy_headers=False,

@@ -2,9 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import datetime
 import gzip
-from http.client import HTTPException
 from io import BytesIO
-import json
 import os
 from pathlib import Path
 import re
@@ -12,18 +10,16 @@ from shutil import copyfileobj
 import tarfile
 from threading import Event, Lock
 from time import monotonic
-from urllib.error import HTTPError, URLError
 from urllib.parse import quote
-from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from .core import DEMO, InvestigationRequest, UserError, check_cancelled, utc_stamp, valid_version
+from .github import GitHubProxy, UPSTREAM_TIMEOUT
 
 
-ARCHIVE_LIMIT = 24 * 1024 * 1024
 SOURCE_LIMIT = 64 * 1024 * 1024
 MEMBER_LIMIT = 6000
-JSON_LIMIT = 6 * 1024 * 1024
-CATALOG_TTL = 300
+CATALOG_TTL = 15 * 60
+CATALOG_LIMIT = 128
 SHA = re.compile(r"[0-9a-f]{40}")
 ACCOUNT = re.compile(r"[A-Za-z0-9-]{1,39}")
 ARCHIVE_ERROR = "This release exceeds the source size limits or contains unsupported paths or file types."
@@ -54,25 +50,6 @@ class Commit:
     files: tuple[str, ...]
 
 
-class NoRedirects(HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
-def read_limited(response, limit: int, deadline: float, cancel: Event | None = None) -> bytes:
-    chunks = bytearray()
-    while len(chunks) <= limit:
-        if cancel is not None:
-            check_cancelled(cancel)
-        if monotonic() >= deadline:
-            raise UserError("GitHub did not respond in time. Try again shortly.", 503)
-        part = response.read1(min(65536, limit + 1 - len(chunks)))
-        if not part:
-            return bytes(chunks)
-        chunks.extend(part)
-    raise UserError("The response from GitHub exceeds the supported size.", 413)
-
-
 def tag_id(tag: str) -> str:
     return re.sub(r"^v(?=\d)", "", tag, count=1)
 
@@ -82,16 +59,24 @@ def github_date(value: str) -> str:
 
 
 class Catalog:
-    def __init__(self, allowed_repositories: list[str], token: str | None = None):
-        self.allowed = {repo.lower() for repo in allowed_repositories}
-        self.examples = list(dict.fromkeys([DEMO, *allowed_repositories]))
-        self.token = token
+    def __init__(self, token: str | None = None, *, proxy_url: str | None = None):
+        self.github = GitHubProxy(token, proxy_url)
         self._cache: dict[str, tuple[float, tuple[Version, ...]]] = {}
         self._lock = Lock()
+        self._refresh = Lock()
 
-    def require_permission(self, repository: str) -> None:
-        if repository.lower() != DEMO and repository.lower() not in self.allowed:
-            raise UserError("This repository isn't approved for runs. Use the demo or add a repository you have permission to test.", 403)
+    def require_public(self, repository: str, cancel: Event | None = None, *, deadline: float | None = None) -> None:
+        if repository.lower() == DEMO:
+            return
+        if deadline is None:
+            deadline = monotonic() + 12
+        info = self._api(repository, "", deadline, cancel)
+        if (
+            not isinstance(info, dict)
+            or info.get("private") is not False
+            or info.get("visibility", "public") != "public"
+        ):
+            raise UserError(f"No public repository called {repository} was found on GitHub.", 404)
 
     def cached(self, repository: str) -> tuple[Version, ...] | None:
         if repository.lower() == DEMO:
@@ -105,10 +90,20 @@ class Catalog:
         if known is not None:
             return known
         deadline = monotonic() + 12
-        if self.token:
-            info = self._api(repository, "", deadline, cancel)
-            if not isinstance(info, dict) or info.get("private") is not False:
-                raise UserError(f"No public repository called {repository} was found on GitHub.", 404)
+        if not self._refresh.acquire(timeout=12):
+            raise UserError(UPSTREAM_TIMEOUT, 503)
+        try:
+            if cancel is not None:
+                check_cancelled(cancel)
+            known = self.cached(repository)
+            if known is not None:
+                return known
+            return self._load_versions(repository, deadline, cancel)
+        finally:
+            self._refresh.release()
+
+    def _load_versions(self, repository: str, deadline: float, cancel: Event | None) -> tuple[Version, ...]:
+        self.require_public(repository, cancel, deadline=deadline)
         releases = self._api(repository, "/releases?per_page=50", deadline, cancel)
         versions = {}
         try:
@@ -138,26 +133,54 @@ class Catalog:
                 versions[version.id] = replace(version, sha=shas[version.tag])
 
         if len(versions) < 2:
-            # The tag list has no dates. Look up commit dates for a bounded batch.
-            def tag_version(item: tuple[str, str]) -> Version:
-                tag, sha = item
-                commit = self._api(repository, f"/commits/{sha}", deadline, cancel)
-                try:
-                    return Version(tag_id(tag), tag, github_date(commit["commit"]["committer"]["date"]), sha, "tag")
-                except (TypeError, KeyError, ValueError) as exc:
-                    raise UserError("GitHub returned an unreadable tag date. Try again shortly.", 502) from exc
-
-            with ThreadPoolExecutor(max_workers=4) as pool:
-                pending = ((tag, sha) for tag, sha in shas.items() if tag_id(tag) not in versions)
-                for version in pool.map(tag_version, pending):
-                    older = versions.get(version.id)
-                    if older is None or version.released_at > older.released_at:
-                        versions[version.id] = version
+            pending = {tag: sha for tag, sha in shas.items() if tag_id(tag) not in versions}
+            dates = self._tag_dates(repository, set(pending.values()), deadline, cancel)
+            for tag, sha in pending.items():
+                version = Version(tag_id(tag), tag, dates[sha], sha, "tag")
+                older = versions.get(version.id)
+                if older is None or version.released_at > older.released_at:
+                    versions[version.id] = version
 
         result = tuple(sorted(versions.values(), key=lambda item: (item.released_at, item.id), reverse=True))
         with self._lock:
-            self._cache[repository.lower()] = (monotonic() + CATALOG_TTL, result)
+            key = repository.lower()
+            self._cache.pop(key, None)
+            self._cache[key] = (monotonic() + CATALOG_TTL, result)
+            if len(self._cache) > CATALOG_LIMIT:
+                del self._cache[next(iter(self._cache))]
         return result
+
+    def _tag_dates(self, repository: str, shas: set[str], deadline: float, cancel: Event | None) -> dict[str, str]:
+        dates = {}
+        if len(shas) > 1:
+            # A page of commit history can date many tags with one API request.
+            try:
+                history = self._api(repository, "/commits?per_page=100", deadline, cancel)
+            except UserError as exc:
+                if exc.status not in (404, 413, 502):
+                    raise
+                history = []
+            if isinstance(history, list):
+                for commit in history:
+                    sha = commit.get("sha") if isinstance(commit, dict) else None
+                    if isinstance(sha, str) and sha in shas:
+                        try:
+                            dates[sha] = github_date(commit["commit"]["committer"]["date"])
+                        except (TypeError, KeyError, AttributeError, ValueError):
+                            continue
+
+        def fetch_date(sha: str) -> str:
+            commit = self._api(repository, f"/commits/{sha}", deadline, cancel)
+            try:
+                return github_date(commit["commit"]["committer"]["date"])
+            except (TypeError, KeyError, AttributeError, ValueError) as exc:
+                raise UserError("GitHub returned an unreadable tag date. Try again shortly.", 502) from exc
+
+        missing = sorted(shas - dates.keys())
+        if missing:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                dates.update(zip(missing, pool.map(fetch_date, missing)))
+        return dates
 
     @staticmethod
     def select(request: InvestigationRequest, versions: tuple[Version, ...]) -> tuple[Version, Version]:
@@ -170,8 +193,10 @@ class Catalog:
     def pin(self, repository: str, version: Version, cancel: Event) -> Version:
         if version.origin == "demo" or version.sha:
             return version
-        deadline = monotonic() + 12
-        ref = quote(version.tag, safe="")
+        return replace(version, sha=self.resolve_tag(repository, version.tag, monotonic() + 12, cancel))
+
+    def resolve_tag(self, repository: str, tag: str, deadline: float, cancel: Event) -> str:
+        ref = quote(tag, safe="")
         data = self._api(repository, f"/git/ref/tags/{ref}", deadline, cancel)
         for _ in range(6):
             target = data.get("object", {}) if isinstance(data, dict) else {}
@@ -181,11 +206,11 @@ class Catalog:
             if not isinstance(sha, str) or not SHA.fullmatch(sha):
                 break
             if target.get("type") == "commit":
-                return replace(version, sha=sha)
+                return sha
             if target.get("type") != "tag":
                 break
             data = self._api(repository, f"/git/tags/{sha}", deadline, cancel)
-        raise UserError(f"GitHub couldn't resolve {version.id} to a commit. Pick another version.")
+        raise UserError(f"GitHub couldn't resolve {tag} to a commit. Pick another version.")
 
     def source(self, repository: str, version: Version, destination: Path, cancel: Event) -> None:
         check_cancelled(cancel)
@@ -194,11 +219,8 @@ class Catalog:
             demo_source(version.id, destination)
         else:
             assert version.sha and SHA.fullmatch(version.sha)
-            url = f"https://codeload.github.com/{repository}/tar.gz/{version.sha}"
-            archive = self._get(url, {}, ARCHIVE_LIMIT, monotonic() + 20, cancel, repository)
+            archive = self.github.archive(repository, version.sha, monotonic() + 20, cancel)
             extract_source(archive, destination, cancel)
-        if not any((destination / name).is_file() for name in ("setup.py", "pyproject.toml")):
-            raise UserError("This release has no setup.py or pyproject.toml, so Sleeper can't install it.")
 
     def commit(self, repository: str, version: Version, cancel: Event) -> Commit | None:
         if version.sha is None:
@@ -216,40 +238,7 @@ class Catalog:
             return None
 
     def _api(self, repository: str, path: str, deadline: float, cancel: Event | None):
-        headers = {"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
-        if self.token:
-            headers["Authorization"] = f"Bearer {self.token}"
-        url = f"https://api.github.com/repos/{repository}{path}"
-        raw = self._get(url, headers, JSON_LIMIT, deadline, cancel, repository)
-        try:
-            return json.loads(raw)
-        except (ValueError, UnicodeError) as exc:
-            raise UserError("GitHub returned an unreadable response. Try again shortly.", 502) from exc
-
-    @staticmethod
-    def _get(url, headers, limit, deadline, cancel, repository):
-        if cancel is not None:
-            check_cancelled(cancel)
-        remaining = deadline - monotonic()
-        if remaining <= 0:
-            raise UserError("GitHub did not respond in time. Try again shortly.", 503)
-        request = Request(url, headers={"User-Agent": "Sleeper/0.1.0", **headers})
-        try:
-            with build_opener(NoRedirects()).open(request, timeout=min(4, remaining)) as response:
-                return read_limited(response, limit, deadline, cancel)
-        except HTTPError as exc:
-            repo_url = f"https://api.github.com/repos/{repository}"
-            if exc.code == 404 and url in (repo_url, f"{repo_url}/releases?per_page=50"):
-                raise UserError(f"No public repository called {repository} was found on GitHub.", 404) from exc
-            if exc.code == 429 or exc.code == 403 and (
-                exc.headers.get("X-RateLimit-Remaining") == "0" or exc.headers.get("Retry-After")
-            ):
-                raise UserError("GitHub is limiting requests right now. Try again in a few minutes.", 429) from exc
-            if exc.code == 404:
-                raise UserError("GitHub no longer has that release or source archive. Reload the version list.", 404) from exc
-            raise UserError("GitHub refused the request. Check the repository name and GitHub access.", 502) from exc
-        except (URLError, HTTPException, OSError) as exc:
-            raise UserError("GitHub could not be reached. Check your connection and try again.", 503) from exc
+        return self.github.api(repository, path, deadline, cancel)
 
 
 class BoundedArchive:
