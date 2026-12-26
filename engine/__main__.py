@@ -7,6 +7,7 @@ from threading import Event
 from uuid import uuid4
 
 from .ai import Reviewer
+from .config import backend_data_dir
 from .core import RUN_OPTIONS, InvestigationRequest, UserError
 from .investigate import Investigator
 from .jobs import data_lock
@@ -26,7 +27,7 @@ def main() -> int:
     check.add_argument("--runs", type=int, choices=RUN_OPTIONS, default=RUN_OPTIONS[0])
     args = parser.parse_args()
 
-    data_dir = Path(os.environ.get("AEGIS_DATA_DIR", Path(__file__).with_name(".data"))).resolve()
+    data_dir = backend_data_dir()
     cache_dir = os.environ.get("AEGIS_DEPENDENCY_CACHE_DIR")
     cache = Path(cache_dir) if cache_dir else None
     try:

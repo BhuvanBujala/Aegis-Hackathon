@@ -1,6 +1,5 @@
 import argparse
 import json
-import os
 from pathlib import Path
 
 
@@ -27,9 +26,9 @@ def main() -> int:
         from .exam import exam
         result = exam(args.npm)
     else:
+        from ..config import backend_data_dir
         from .train import retrain
-        data = Path(os.environ.get("AEGIS_DATA_DIR", Path(__file__).parents[1] / ".data")).resolve()
-        kept, result = retrain(data / "learning")
+        kept, result = retrain(backend_data_dir() / "learning")
         result = {"newModelInUse": kept, **result}
     print(json.dumps(result, indent=2))
     return 0

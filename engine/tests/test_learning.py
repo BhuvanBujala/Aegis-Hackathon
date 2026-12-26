@@ -185,7 +185,7 @@ class InvestigationTest(unittest.TestCase):
         self.assertIn("The runs confirmed that block.", evidence["detail"])
         self.assertTrue(any("has no part in the verdict" in item for item in report["limits"]))
 
-    def test_model_sets_the_order_and_claude_can_go_first(self):
+    def test_model_sets_the_order_and_llm_suggestions_can_go_first(self):
         with patch.object(Ranker, "order", lambda _self, blocks, _seen: list(reversed(range(len(blocks))))):
             report, runner, _, _ = self.investigate()
             self.assertEqual(self.probed(runner), ["probe-2", "probe-1"])

@@ -9,8 +9,9 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from engine.ai import Answer, Reviewer, Suspect, checked, document
+from engine.ai import MODEL, Answer, Reviewer, Suspect, checked, document
 from engine.attribution import Change
+from engine.config import backend_data_dir
 from engine.core import DEMO, Cancelled, InvestigationRequest
 from engine.investigate import Investigator
 from engine.observations import Behavior, Run
@@ -29,20 +30,22 @@ def block(name, *lines):
 
 
 class Client:
-    """Stands in for the Anthropic client."""
+    """Stands in for the Groq client."""
 
-    def __init__(self, answer=None, stop="end_turn", error=None, wait=None):
-        self.answer, self.stop, self.error, self.wait = answer, stop, error, wait
+    def __init__(self, answer=None, stop="stop", error=None, wait=None, *, content=None):
+        self.content = answer.model_dump_json() if answer is not None else content
+        self.stop, self.error, self.wait = stop, error, wait
         self.calls = []
-        self.beta = SimpleNamespace(messages=SimpleNamespace(parse=self.parse))
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self.create))
 
-    def parse(self, **request):
+    def create(self, **request):
         self.calls.append(request)
         if self.wait:
             self.wait.wait(10)
         if self.error:
             raise self.error
-        return SimpleNamespace(stop_reason=self.stop, parsed_output=self.answer, model="test-model")
+        choice = SimpleNamespace(finish_reason=self.stop, message=SimpleNamespace(content=self.content))
+        return SimpleNamespace(choices=[choice], model="test-model")
 
 
 def answer(*numbers, explanation=EXPLANATION):
@@ -80,12 +83,11 @@ class ReadingTest(unittest.TestCase):
     def test_model_problems_leave_the_usual_order(self):
         cases = {
             "off": Reviewer(),
-            "off without a key": Reviewer(Client(error=TypeError("Could not resolve authentication method."))),
             "unavailable after an error": Reviewer(Client(error=RuntimeError("down"))),
-            "unavailable after bad JSON": Reviewer(Client(error=ValueError("bad JSON"))),
-            "unavailable after a refusal": Reviewer(Client(stop="refusal")),
-            "unavailable after a cut": Reviewer(Client(answer(2), stop="max_tokens")),
-            "unavailable after a schema failure": Reviewer(Client(stop="schema_enforcement_failed")),
+            "unavailable after bad JSON": Reviewer(Client(content="bad JSON")),
+            "unavailable after a refusal": Reviewer(Client(stop="content_filter")),
+            "unavailable after a cut": Reviewer(Client(answer(2), stop="length")),
+            "unavailable after a schema failure": Reviewer(Client(content='{"suspects": [], "explanation": 7}')),
         }
         for name, reviewer in cases.items():
             with self.subTest(name), self.assertLogs("engine.ai") if "after" in name else self.subTest():
@@ -108,22 +110,35 @@ class ReadingTest(unittest.TestCase):
             release.set()
 
     def test_can_be_turned_off(self):
-        with patch.dict(os.environ, {"AEGIS_AI": "off", "ANTHROPIC_API_KEY": "test"}):
+        with patch.dict(os.environ, {"AEGIS_AI": "off", "GROQ_API_KEY": "test"}):
             self.assertIsNone(Reviewer.from_environment().client)
 
+    def test_leaves_reviewer_off_when_the_key_is_blank(self):
+        with patch.dict(os.environ, {"AEGIS_AI": "on", "GROQ_API_KEY": " "}):
+            self.assertIsNone(Reviewer.from_environment().client)
+
+    def test_process_environment_takes_precedence_over_the_local_file(self):
+        with TemporaryDirectory() as directory:
+            local = Path(directory) / ".env"
+            local.write_text("GROQ_API_KEY=local-test-key\nAEGIS_GITHUB_TOKEN='literal${GROQ_API_KEY}'\n", encoding="utf-8")
+            with patch("engine.config.ENV_FILE", local), patch.dict(os.environ, {"GROQ_API_KEY": "runtime-test-key"}, clear=True):
+                backend_data_dir()
+                self.assertEqual(os.environ["GROQ_API_KEY"], "runtime-test-key")
+                self.assertEqual(os.environ["AEGIS_GITHUB_TOKEN"], "literal${GROQ_API_KEY}")
+
     def test_request_through_the_real_sdk(self):
-        import anthropic
         seen = {}
 
         class Handler(BaseHTTPRequestHandler):
             def do_POST(self):
-                seen["path"], seen["headers"] = self.path, dict(self.headers)
+                seen["path"], seen["authorization"] = self.path, self.headers.get("Authorization")
                 seen["body"] = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
                 body = json.dumps({
-                    "id": "msg_test", "type": "message", "role": "assistant", "model": "claude-opus-5-6",
-                    "content": [{"type": "text", "text": answer(2).model_dump_json()}],
-                    "stop_reason": "end_turn", "stop_sequence": None,
-                    "usage": {"input_tokens": 1, "output_tokens": 1},
+                    "id": "mock-completion", "object": "chat.completion", "created": 1, "model": MODEL,
+                    "choices": [{
+                        "index": 0, "finish_reason": "stop",
+                        "message": {"role": "assistant", "content": answer(2).model_dump_json()},
+                    }],
                 }).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -134,22 +149,30 @@ class ReadingTest(unittest.TestCase):
             def log_message(self, *_):
                 pass
 
-        with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        with HTTPServer(("127.0.0.1", 0), Handler) as server, TemporaryDirectory() as directory:
+            local = Path(directory) / ".env"
+            local.write_text("GROQ_API_KEY=local-test-key\n", encoding="utf-8")
+            env = {"GROQ_BASE_URL": f"http://127.0.0.1:{server.server_port}"}
             Thread(target=server.serve_forever, daemon=True).start()
             try:
-                client = anthropic.Anthropic(
-                    api_key="test", base_url=f"http://127.0.0.1:{server.server_port}", max_retries=0,
-                )
-                reading = Reviewer(client).read(self.blocks, [SECRET], Event())
+                with patch("engine.config.ENV_FILE", local), patch.dict(os.environ, env, clear=True):
+                    backend_data_dir()
+                    reviewer = Reviewer.from_environment()
+                    with reviewer.client:
+                        reading = reviewer.read(self.blocks, [SECRET], Event())
             finally:
                 server.shutdown()
-        self.assertEqual((reading.status, reading.order, reading.model), ("used", [2], "claude-opus-5-6"))
+        self.assertEqual((reading.status, reading.order, reading.model), ("used", [2], MODEL))
+        self.assertEqual(seen["path"], "/openai/v1/chat/completions")
+        self.assertEqual(seen["authorization"], "Bearer local-test-key")
         body = seen["body"]
-        self.assertEqual(body["model"], "claude-opus-5-6")
-        self.assertEqual(body["fallbacks"], "default")
-        self.assertIn("server-side-fallback-2026-07-01", seen["headers"].get("anthropic-beta", ""))
-        self.assertEqual(body["output_config"]["effort"], "medium")
-        self.assertEqual(body["output_config"]["format"]["type"], "json_schema")
+        self.assertEqual(body["model"], MODEL)
+        self.assertEqual(body["response_format"]["type"], "json_schema")
+        structured = body["response_format"]["json_schema"]
+        self.assertTrue(structured["strict"])
+        self.assertFalse(structured["schema"]["additionalProperties"])
+        self.assertFalse(structured["schema"]["$defs"]["Suspect"]["additionalProperties"])
+        self.assertEqual([entry["role"] for entry in body["messages"]], ["system", "user"])
         self.assertNotIn("tools", body)
 
 
@@ -191,7 +214,7 @@ class InvestigationTest(unittest.TestCase):
         self.assertTrue(report["narrative"]["text"].startswith(EXPLANATION))
         self.assertIn("confirmed the guess", report["narrative"]["text"])
         self.assertEqual(report["narrative"]["evidenceIds"], ["ai-suspects", "runs-candidate", "runs-ablated"])
-        self.assertIn("Reads a test marker", client.calls[0]["messages"][0]["content"])
+        self.assertIn("Reads a test marker", client.calls[0]["messages"][1]["content"])
 
     def test_wrong_guess_is_tested_and_corrected(self):
         # Going from 1.4.1 changes two blocks: a harmless one in convert.py and the hook in setup.py.

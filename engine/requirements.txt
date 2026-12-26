@@ -4,4 +4,5 @@ packaging>=24,<27
 PyYAML>=6.0,<7
 tomli>=2,<3; python_version < "3.11"
 pypi-attestations>=0.0.31,<0.1
-anthropic>=2.25,<3
+groq>=1.7,<2
+python-dotenv>=1.0.1,<2

@@ -1,4 +1,4 @@
-"""Ask a Claude model which changed lines to test first, and why.
+"""Ask a Groq-hosted model which changed lines to test first, and why.
 
 The model only makes a guess. The verdict is fixed before it is asked, and the
 runner tests the guess by taking the lines out. Package source is untrusted, so
@@ -14,7 +14,7 @@ import re
 from threading import Event, Thread
 from time import monotonic
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from .attribution import Change
 from .core import check_cancelled
@@ -22,8 +22,7 @@ from .observations import Behavior
 
 
 log = logging.getLogger(__name__)
-MODEL = "claude-opus-5-6"
-FALLBACK_BETA = "server-side-fallback-2026-07-01"
+MODEL = "openai/gpt-oss-120b"
 DEADLINE = 90
 MAX_TOKENS = 16000
 MAX_LINE = 400
@@ -57,11 +56,15 @@ verdict, call the package safe or harmless, or include links. Use an empty strin
 
 
 class Suspect(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     block: int
     reason: str
 
 
 class Answer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     suspects: list[Suspect]
     explanation: str
 
@@ -135,10 +138,13 @@ class Reviewer:
     def from_environment(cls) -> "Reviewer":
         if os.environ.get("AEGIS_AI", "on").strip().lower() in ("off", "0", "false", "no"):
             return cls()
+        api_key = os.environ.get("GROQ_API_KEY", "").strip()
+        if not api_key:
+            return cls()
         try:
-            import anthropic
-            # Finds ANTHROPIC_API_KEY or an existing sign-in. The key stays in this process.
-            client = anthropic.Anthropic(timeout=DEADLINE, max_retries=1)
+            from groq import Groq
+
+            client = Groq(api_key=api_key, timeout=DEADLINE, max_retries=1)
         except Exception as exc:
             log.warning("The AI step is off: %s", type(exc).__name__)
             return cls()
@@ -165,22 +171,21 @@ class Reviewer:
 
     def _ask(self, prompt: str, count: int) -> Reading:
         try:
-            response = self.client.beta.messages.parse(
-                model=self.model, max_tokens=MAX_TOKENS, system=SYSTEM,
-                messages=[{"role": "user", "content": prompt}],
-                thinking={"type": "adaptive"}, output_config={"effort": "medium"}, output_format=Answer,
-                # Security code can trip a model's safeguards, so let the API retry on another model.
-                betas=[FALLBACK_BETA], fallbacks="default",
+            response = self.client.chat.completions.create(
+                model=self.model,
+                max_completion_tokens=MAX_TOKENS,
+                messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
+                response_format={
+                    "type": "json_schema",
+                    "json_schema": {"name": "attribution_review", "strict": True, "schema": Answer.model_json_schema()},
+                },
             )
-            if response.stop_reason != "end_turn" or response.parsed_output is None:
-                log.warning("The AI step gave no usable answer: %s", response.stop_reason)
+            choice = response.choices[0] if response.choices else None
+            if choice is None or choice.finish_reason != "stop" or not choice.message.content:
+                log.warning("The AI step gave no usable answer")
                 return Reading("unavailable", detail="The model gave no usable answer.")
-            return checked(response.parsed_output, count, response.model)
-        except TypeError as exc:
-            # The SDK raises this before sending anything when it finds no key or sign-in.
-            if "authentication" in str(exc):
-                return Reading("off")
-            log.exception("The AI step failed")
+            answer = Answer.model_validate_json(choice.message.content, strict=True)
+            return checked(answer, count, response.model)
         except Exception as exc:
             log.warning("The AI step failed: %s", type(exc).__name__)
         return Reading("unavailable", detail="The model could not be reached or gave no usable answer.")

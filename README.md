@@ -46,6 +46,8 @@ For the second update, Aegis traced the cause to lines 27 to 34 of `setup.py`. W
 
 You need [Python](https://www.python.org/downloads/) 3.10 or later, a current [Node.js](https://nodejs.org/) (22.22.2+, 24.15+ or 26+), and [Docker](https://www.docker.com/) running Linux containers.
 
+On Windows with PowerShell 7, run `.\run-local.ps1` from the repository root to start both services, then go to step 3. Run it again to restart, or use `.\run-local.ps1 -Stop` to stop both services.
+
 **1. Start the app.**
 
 ```sh
@@ -81,7 +83,7 @@ Settings are listed in [engine/README.md](engine/README.md).
 **AI never decides the answer.** Fixed rules set it from the recorded runs before any model is used. The models only help find the cause faster and explain it.
 
 - **Our own trained model** guesses which changed block to test first in Python and JavaScript packages. It runs on your machine, needs no key and sends nothing anywhere. On 2,000 test updates its first guess was right 97.1% of the time, compared with 85.3% for a keyword search. We built those updates ourselves and haven't measured it on real malicious releases. [How it was trained and tested](engine/README.md#trained-ranking-model)
-- **An optional Claude step** suggests suspect lines and writes a short possible explanation, labeled as written by AI. It's off unless you set up access to the Claude API. It sends the changed lines and the names of the new behaviors to Anthropic, and each request costs money. We've tested it with a stand-in, not yet with a live request.
+- **An optional Groq step** suggests suspect lines and writes a short possible explanation, labeled as written by AI. Set `GROQ_API_KEY` in `engine/.env` to enable it locally. The reviewer sends the changed lines and the names of the new behaviors to Groq. We verified the SDK request against a local mock endpoint. [Groq configuration](engine/README.md#ai-step)
 
 ## What it can check
 
