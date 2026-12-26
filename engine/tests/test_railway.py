@@ -1,4 +1,5 @@
 from pathlib import Path
+import tarfile
 from tempfile import TemporaryDirectory
 from threading import Event
 from unittest import TestCase
@@ -34,6 +35,9 @@ class FakeRunner(RailwayRunner):
             else:
                 operation = "other"
             reply = {"code": code, "stdout": out, "stderr": "", "timedOut": False}
+        elif operation == "upload":
+            with tarfile.open(args["local"]) as archive:
+                self.uploaded = {member.name: member.mode for member in archive}
         elif operation == "create":
             self.asked_for = args["checkpoint"]
             reply = {"id": "vm-1", "saved": self.saved}
@@ -109,3 +113,34 @@ class RailwayCheckpointTest(TestCase):
             self.assertNotEqual(first, RailwayRunner.checkpoint_name("runner:2"))
             (context / "record.py").write_text("changed", encoding="utf-8")
             self.assertNotEqual(first, RailwayRunner.checkpoint_name("runner:1"))
+
+    def test_private_source_folders_stay_readable_in_the_vm(self):
+        source = self.root / "candidate"
+        (source / "pkg").mkdir(parents=True)
+        for name in ("setup.py", "pkg/__init__.py", "configure"):
+            (source / name).write_text("", encoding="utf-8")
+        real = tarfile.TarFile.gettarinfo
+
+        def private(archive, *args, **kwargs):
+            """What the hosted app's umask of 077 leaves behind."""
+            info = real(archive, *args, **kwargs)
+            info.mode = 0o700 if info.isdir() or info.name.endswith("configure") else 0o600
+            return info
+
+        runner = FakeRunner(self.root)
+        with patch.object(tarfile.TarFile, "gettarinfo", private):
+            runner.source_mounts(source)
+        self.assertEqual(runner.uploaded, {
+            ".": 0o755, "./pkg": 0o755, "./setup.py": 0o644, "./pkg/__init__.py": 0o644, "./configure": 0o755,
+        })
+
+    def test_a_stopped_recorder_leaves_its_reason_in_the_log(self):
+        runner = FakeRunner(self.root)
+        stopped = {"code": 1, "stdout": "", "stderr": "PermissionError: setup.py", "timedOut": False}
+        (self.root / "recording.json").write_bytes(b"")
+        with (
+            patch.object(runner, "exec", return_value=stopped),
+            self.assertLogs(railway_runner.log, "WARNING") as logs, self.assertRaises(UserError),
+        ):
+            runner.record("name", runner.cancel, 60)
+        self.assertIn("PermissionError: setup.py", logs.output[0])
