@@ -72,7 +72,8 @@ def main() -> int:
             catalog, None, data_dir / "evidence", Reviewer.from_environment(), data_dir / "learning",
             runner_factory=partial(railway_runner, data_dir, token),
         )
-        site = HostedSite(origin, credentials, frontend, os.environ.get("AEGIS_RELEASE"))
+        release = os.environ.get("RAILWAY_GIT_COMMIT_SHA") or os.environ.get("AEGIS_RELEASE")
+        site = HostedSite(origin, credentials, frontend, release)
         uvicorn.run(
             create_app(investigator, data_dir, site=site), host="0.0.0.0", port=int(port),
             access_log=False, proxy_headers=False,

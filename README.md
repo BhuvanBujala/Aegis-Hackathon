@@ -108,7 +108,7 @@ The local engine listens on loopback. The Railway deployment requires a login an
 
 ## Deploy to Railway
 
-The repository builds the frontend and API into one Railway service. The GitHub Actions workflow deploys from `main` using a Railway project token. [Railway setup](engine/README.md#railway-production)
+The repository builds the frontend and API into one Railway service. Railway can deploy pushes to `main` directly from the connected GitHub repository. [Railway setup](engine/README.md#railway-production)
 
 ## What's in this repo
 

@@ -1,15 +1,6 @@
-name: Deploy Aegis to Railway
+name: Deploy Aegis to Railway manually
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/deploy-railway.yml
-      - .dockerignore
-      - Dockerfile
-      - railway.toml
-      - engine/**
-      - web/**
   workflow_dispatch:
     inputs:
       service:
