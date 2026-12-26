@@ -102,7 +102,7 @@ class RailwayRunner(DockerRunner):
             ("tar", "--no-same-owner", "--no-same-permissions", "-xzf", remote, "-C", destination),
             ("rm", "-f", remote),
         )
-        result = self.exec(" && ".join(map(shlex.join, commands)), 30, cancel=self.cancel)
+        result = self.exec("umask 022 && " + " && ".join(map(shlex.join, commands)), 30, cancel=self.cancel)
         if result["code"] != 0:
             raise UserError("Railway couldn't stage the investigation files in the sandbox.", 503)
 
@@ -159,6 +159,9 @@ class RailwayRunner(DockerRunner):
                 check_cancelled(self.cancel)
                 if not (info.isdir() or info.isreg()):
                     raise UserError("Only regular files and directories can be staged in the investigation sandbox.")
+                # The hosted app runs with umask 077. The recorder has no DAC_OVERRIDE, so it loses access to
+                # a private folder as soon as it hands that folder to the package user.
+                info.mode = 0o755 if info.isdir() or info.mode & 0o111 else 0o644
                 return info
 
             with tarfile.open(archive, "w:gz", compresslevel=3) as contents:
@@ -176,6 +179,8 @@ class RailwayRunner(DockerRunner):
         )
         if result["timedOut"]:
             return {"completed": False, "failure": "timeout"}
+        if result["code"]:
+            log.warning("The recorder stopped with code %s (%s)", result["code"], result["stderr"][-1800:])
         return self.parse_recording(local.read_bytes(), result["code"], name)
 
     def close(self) -> None:
