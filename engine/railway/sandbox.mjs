@@ -3,14 +3,31 @@ import { text } from 'node:stream/consumers'
 import { pipeline } from 'node:stream/promises'
 import { Sandbox, SandboxFailedError, SandboxNotFoundError, SandboxTimeoutError } from 'railway'
 
+const OPTIONS = { networkIsolation: 'ISOLATED', destroyAfterIdleMinutes: 10 }
+
+/** Boot from the saved runner image when there is one. Any problem with it only costs a new build. */
+async function create(checkpoint) {
+  try {
+    const checkpoints = await Sandbox.checkpoints()
+    if (checkpoints.some(item => item.key === checkpoint)) {
+      return { sandbox: await Sandbox.create(checkpoint, OPTIONS), saved: true }
+    }
+  } catch (error) {
+    if (error instanceof SandboxFailedError || error instanceof SandboxTimeoutError) {
+      await Sandbox.connect(error.id).then(failed => failed.destroy()).catch(() => {})
+    }
+  }
+  return { sandbox: await Sandbox.create(OPTIONS), saved: false }
+}
+
 async function execute(request) {
   if (request.operation === 'create') {
-    const sandbox = await Sandbox.create({ networkIsolation: 'ISOLATED', destroyAfterIdleMinutes: 10 })
+    const { sandbox, saved } = await create(request.checkpoint)
     if (sandbox.networkIsolation !== 'ISOLATED' || sandbox.domains.length) {
       await sandbox.destroy()
       throw new Error('Unexpected sandbox network configuration')
     }
-    return { id: sandbox.id }
+    return { id: sandbox.id, saved }
   }
 
   let sandbox
@@ -24,6 +41,9 @@ async function execute(request) {
   switch (request.operation) {
     case 'destroy':
       await sandbox.destroy()
+      return {}
+    case 'checkpoint':
+      await sandbox.checkpoint(request.checkpoint)
       return {}
     case 'upload':
       await sandbox.files.write(request.remote, () => createReadStream(request.local))
