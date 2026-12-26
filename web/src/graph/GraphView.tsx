@@ -1,9 +1,12 @@
-import { ArrowLeft, ArrowRight, Eye, EyeOff, Route, Scissors, Search, Undo2, X } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { ArrowLeft, ArrowRight, Eye, EyeOff, Pause, Play, Route, Scissors, Search, Undo2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { framed } from '../app/framed'
 import { NODE_ICON } from '../icons'
+import { useCalm } from '../motion'
 import { isNew, NODE_TYPES, safeUrl, tally, type NodeType, type Report } from '../report'
 import { Canvas } from './Canvas'
 import { canRemoveChange, stoppedNodes, traceBack, TYPE_NAME, TYPE_PLURAL } from './model'
+import { beats, delays, stay } from './story'
 
 /** The graph, with a panel to inspect it and a strip of dated events. */
 export function GraphView({ report }: { report: Report }) {
@@ -14,6 +17,20 @@ export function GraphView({ report }: { report: Report }) {
   const [offTypes, setOffTypes] = useState<Set<NodeType>>(new Set())
   const [onlySuspicious, setOnlySuspicious] = useState(false)
   const [search, setSearch] = useState('')
+  // The story: which step it is at, and whether it goes on by itself
+  const calm = useCalm(), [step, setStep] = useState<number | null>(null), [running, setRunning] = useState(false), strip = useRef<HTMLOListElement>(null), side = useRef<HTMLElement>(null)
+  const story = useMemo(() => beats(report), [report]), when = useMemo(() => delays(report, story), [report, story]), beat = step === null ? undefined : story[step], end = step === story.length - 1
+  const tell = () => { select(undefined); setTracing(false); setRemoved(false); setOffTypes(new Set()); setOnlySuspicious(false); setSearch(''); setStep(0); setRunning(!calm) }
+  useEffect(() => {
+    if (!beat || !running) return
+    if (end) return setRunning(false)
+    const t = setTimeout(() => setStep((s) => (s === null ? s : s + 1)), stay(beat))
+    return () => clearTimeout(t)
+  }, [beat, running, end])
+  // On a small screen the graph is further down
+  const telling = !!beat
+  useEffect(() => { if (telling && innerWidth <= 1080) side.current?.scrollIntoView?.({ block: 'start', behavior: calm ? 'auto' : 'smooth' }) }, [telling, calm])
+  useEffect(() => { const li = beat?.event === undefined ? undefined : strip.current?.children[beat.event] as HTMLElement | undefined; if (li && strip.current) strip.current.scrollTo?.({ left: li.offsetLeft - 40, behavior: calm ? 'auto' : 'smooth' }) }, [beat, calm])
 
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes])
   const stopped = useMemo(() => (removed ? stoppedNodes(report) : new Set<string>()), [removed, report])
@@ -21,12 +38,13 @@ export function GraphView({ report }: { report: Report }) {
     const accounts = new Set(edges.filter((e) => byId.get(e.to)?.suspicious).map((e) => e.from))
     return new Set(nodes.filter((n) => offTypes.has(n.type) || (onlySuspicious && !n.suspicious && !(n.type === 'account' && accounts.has(n.id)))).map((n) => n.id))
   }, [nodes, edges, byId, offTypes, onlySuspicious])
+  const early = useMemo(() => new Set(step === null ? [] : story.slice(step + 1).flatMap((b) => b.nodes)), [story, step])
   const query = search.trim().toLowerCase()
   const matches = query ? new Set(nodes.filter((n) => n.label.toLowerCase().includes(query)).map((n) => n.id)) : undefined
   const node = selected ? byId.get(selected) : undefined
   const lit = tracing && node ? traceBack(report.graph, node.id) : !node ? matches : undefined
 
-  const choose = (id?: string) => { select(id); setTracing(false) }
+  const choose = (id?: string) => { if (id) setStep(null); select(id); setTracing(false) }
   const toggleType = (t: NodeType) => setOffTypes((old) => { const next = new Set(old); next.has(t) ? next.delete(t) : next.add(t); return next })
   const { startLine, endLine } = report.attribution
   const types = NODE_TYPES.filter((t) => nodes.some((n) => n.type === t))
@@ -34,7 +52,7 @@ export function GraphView({ report }: { report: Report }) {
 
   if (!nodes.length) return <p className="page">This report has no link graph.</p>
   return (
-    <div className="graph-view">
+    <div className={beat ? 'graph-view told' : 'graph-view'}>
       <div className="graph-bar">
         <div className="chips" role="group" aria-label="Show or hide">
           {types.map((t) => {
@@ -42,6 +60,7 @@ export function GraphView({ report }: { report: Report }) {
             return <button key={t} type="button" aria-pressed={!offTypes.has(t)} onClick={() => toggleType(t)}><Icon />{TYPE_PLURAL[t]}</button>
           })}
         </div>
+        <button type="button" className="button small" onClick={beat ? () => setStep(null) : tell}>{beat ? <X /> : <Play />}{beat ? 'Close the story' : 'Play the story'}</button>
         {hasSuspicious && <button type="button" className="button small" aria-pressed={onlySuspicious} onClick={() => setOnlySuspicious(!onlySuspicious)}>{onlySuspicious ? <Eye /> : <EyeOff />}{onlySuspicious ? 'Show everything' : 'Hide normal activity'}</button>}
         {canRemoveChange(report) && (
           <button type="button" className={removed ? 'button small' : 'button small primary'} aria-pressed={removed} onClick={() => setRemoved(!removed)}>
@@ -50,11 +69,20 @@ export function GraphView({ report }: { report: Report }) {
         )}
       </div>
       <div className="graph-main">
-        <Canvas report={report} selected={selected} onSelect={choose} lit={lit} hidden={hidden} stopped={stopped} wheelZoom />
+        <Canvas report={report} selected={selected} onSelect={choose} lit={beat ? (beat.focus.length ? new Set(beat.focus) : undefined) : lit} hidden={beat ? early : hidden} stopped={stopped} story={beat && { focus: beat.focus, delays: when, calm }} wheelZoom={!framed} />
         {removed && <p className="canvas-note" role="status">Without these lines, {[...stopped].filter((id) => byId.get(id)?.type === 'behavior').map((id) => `"${byId.get(id)!.label}"`).join(' and ') || 'nothing'} stopped in every run.</p>}
       </div>
-      <aside className="inspector" aria-label="Inspector">
-        {node ? <Details key={node.id} report={report} id={node.id} tracing={tracing} onTrace={() => setTracing(!tracing)} onSelect={choose} /> : (
+      <aside ref={side} className="inspector" aria-label={beat ? 'Story' : 'Inspector'}>
+        {beat ? (
+          <div className="telling-note">
+            <div role="status" key={step}>{beat.at && <time dateTime={beat.at}>{new Date(beat.at).toLocaleString('en-US', { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'UTC' })}</time>}<strong>{beat.title}</strong>{beat.detail && <p>{beat.detail}</p>}</div>
+            <div className="button-row">
+              {!end && !calm && <button type="button" className="button small" onClick={() => setRunning(!running)}>{running ? <Pause /> : <Play />}{running ? 'Pause' : 'Go on'}</button>}
+              {end ? <button type="button" className="button small" onClick={tell}><Play />Play it again</button> : <button type="button" className="button small" onClick={() => setStep(step! + 1)}>Next</button>}
+            </div>
+            <progress max={story.length - 1} value={step!} aria-label="How far the story is" />
+          </div>
+        ) : node ? <Details key={node.id} report={report} id={node.id} tracing={tracing} onTrace={() => setTracing(!tracing)} onSelect={choose} /> : (
           <>
             <h2>Everything in this graph</h2>
             <label className="search"><Search aria-hidden /><span className="sr-only">Find in the graph</span><input type="search" placeholder="Find in the graph" value={search} onChange={(e) => setSearch(e.target.value)} /></label>
@@ -71,11 +99,11 @@ export function GraphView({ report }: { report: Report }) {
           </>
         )}
       </aside>
-      <ol className="event-strip" aria-label="Timeline">
+      <ol ref={strip} className="event-strip" aria-label="Timeline">
         {report.timeline.map((t, i) => {
           const target = nodes.find((n) => n.evidenceId === t.evidenceId && n.type !== 'account')
           return (
-            <li key={i}>
+            <li key={i} className={beat?.event === i ? 'told' : undefined}>
               <button type="button" disabled={!target} aria-pressed={!!target && target.id === selected} className={t.firstSuspicious ? 'hot' : undefined} onClick={() => choose(target?.id)}>
                 <time dateTime={t.at}>{new Date(t.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}</time>{t.title}
               </button>

@@ -3,7 +3,6 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test } from 'vitest'
 import colorkit from './backend/samples/colorkit.json'
 import { createLayout, stoppedNodes, traceBack } from './graph/model'
-import { sceneAt } from './home/scenes'
 import { Matrix } from './Matrix'
 import { ReportView } from './ReportView'
 import { isNew, parseReport, safeUrl, tally, type Report } from './report'
@@ -48,6 +47,18 @@ test('only web links are clickable', () => {
   expect(safeUrl('javascript:alert(1)')).toBeUndefined()
   expect(safeUrl('not a url')).toBeUndefined()
   expect(safeUrl('https://example.com/x')).toBe('https://example.com/x')
+})
+
+test('public release evidence links to the recorded source', () => {
+  const report = sample()
+  report.evidence.push({
+    id: 'osint-review', title: 'Public review', detail: 'Approved.', source: 'metadata/osint-review.json',
+    url: 'https://github.com/example/project/pull/1#pullrequestreview-1',
+  })
+  render(<ReportView banner view="report" report={parseReport(report)} />)
+  expect(screen.getByRole('heading', { name: 'Public release evidence' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'metadata/osint-review.json' }).getAttribute('href'))
+    .toBe('https://github.com/example/project/pull/1#pullrequestreview-1')
 })
 
 test('removing the change clears the new behavior, and it can be put back', async () => {
@@ -113,8 +124,4 @@ test('selecting a run says what it did', async () => {
   render(<Matrix report={sample()} />)
   await userEvent.click(screen.getByRole('button', { name: '1.4.3, new version, run 7' }))
   expect(screen.getByText(/run 7:/).parentElement!.textContent).toMatch(/reads ~\/.aws\/credentials\.$/)
-})
-
-test('each scene of a scrolling section gets the same share', () => {
-  expect([0, 0.1, 0.5, 0.9, 1].map((p) => sceneAt(p))).toEqual([0, 0, 2, 4, 4])
 })

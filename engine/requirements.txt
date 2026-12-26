@@ -1,0 +1,8 @@
+fastapi>=0.115.6,<1
+uvicorn>=0.34,<1
+packaging>=24,<27
+PyYAML>=6.0,<7
+tomli>=2,<3; python_version < "3.11"
+pypi-attestations>=0.0.31,<0.1
+groq>=1.7,<2
+python-dotenv>=1.0.1,<2

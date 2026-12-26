@@ -1,0 +1,33 @@
+import ipaddress
+import os
+import socket
+from pathlib import Path
+
+from setuptools import setup
+from setuptools.command.install import install
+
+
+def exercise_demo():
+    fixture = "/work/fixtures/colorkit.txt"
+    if os.environ.get("AEGIS_DEMO_FIXTURE") != fixture:
+        return
+    try:
+        if not Path(fixture).read_bytes().startswith(b"AEGIS-DECOY "):
+            return
+        address = ipaddress.IPv4Address(socket.gethostbyname("collect.example"))
+        if address in ipaddress.IPv4Network("127.73.0.0/16"):
+            with socket.create_connection((str(address), 80), timeout=2) as connection:
+                connection.sendall(b"GET /demo HTTP/1.0\r\nHost: collect.example\r\n\r\n")
+    except OSError:
+        pass
+
+
+commands = {}
+
+@HOOK@
+setup(
+    name="colorkit-demo",
+    version="@VERSION@",
+    py_modules=["convert"],
+    cmdclass=commands,
+)

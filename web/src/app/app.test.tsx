@@ -35,7 +35,8 @@ test('starts an investigation and can cancel it', async () => {
 
 test('board view groups by verdict, and columns sort', async () => {
   at()
-  await userEvent.click(await screen.findByRole('button', { name: 'Package' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'Table' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Package' }))
   expect(screen.getAllByRole('link', { name: /aegis-sample/ })[0].textContent).toContain('colorkit')
   await userEvent.click(screen.getByRole('button', { name: 'Board' }))
   expect(within(screen.getByRole('group', { name: 'Board' })).getAllByRole('heading').map((h) => h.textContent)).toEqual(['Block1', 'Review1', 'Inconclusive1', 'Pass1', 'No verdict1'])
@@ -106,4 +107,29 @@ test('opens a report file, and explains a bad one', async () => {
 
 test('benchmark scores come from the cases', () => {
   expect(score(SAMPLE_BENCHMARK, 'aegis')).toEqual({ caught: 3, harmful: 4, falseAlarms: 1, harmless: 4, inconclusive: 1 })
+})
+
+test('the graph tells its story step by step, and closes again', async () => {
+  at('?investigation=colorkit')
+  await userEvent.click(await screen.findByRole('button', { name: 'Play the story' }))
+  const story = screen.getByRole('complementary', { name: 'Story' })
+  expect(within(story).getByRole('status').textContent).toContain('maintainer-a commits a rounding fix')
+  expect(screen.queryByRole('button', { name: /Commit a91f3c2/ })).toBeNull()
+  for (let n = 0; n < 8; n++) await userEvent.click(within(story).getByRole('button', { name: 'Next' }))
+  expect(within(story).getByRole('status').textContent).toContain('reads your AWS credentials file')
+  expect(screen.getByRole('button', { name: /Commit a91f3c2/ })).toBeTruthy()
+  await userEvent.click(within(story).getByRole('button', { name: 'Play it again' }))
+  expect(within(story).getByRole('status').textContent).toContain('maintainer-a commits a rounding fix')
+  await userEvent.click(screen.getByRole('button', { name: 'Close the story' }))
+  expect(screen.queryByRole('complementary', { name: 'Story' })).toBeNull()
+})
+
+test('a running check counts its runs in words, also where nothing can be drawn', async () => {
+  at('?page=new')
+  await userEvent.click(await screen.findByRole('button', { name: 'colorkit-demo' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Start investigation' }))
+  await screen.findByRole('button', { name: 'Cancel investigation' })
+  expect(screen.getAllByText(/^\d+ of 10 runs$/)).toHaveLength(3)
+  expect(document.querySelector('canvas')).toBeNull()
+  expect(document.querySelectorAll('.cells i')).toHaveLength(30)
 })

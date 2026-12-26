@@ -1,0 +1,12 @@
+{
+  "name": "aegis-film",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "export": "cp ../../src/type/schibsted.woff2 label.woff2 && esbuild export.js --bundle --format=esm --outfile=export.bundle.js && node export.mjs"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "three": "0.188.0"
+  }
+}
