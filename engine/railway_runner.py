@@ -1,6 +1,7 @@
 """Run the recorder's Docker commands inside a temporary Railway VM."""
 
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import logging
 import os
@@ -20,6 +21,7 @@ log = logging.getLogger(__name__)
 ENGINE = Path(__file__).resolve().parent
 BRIDGE = ENGINE / "railway" / "sandbox.mjs"
 CONTEXT = ENGINE / "container"
+RUNNER_FILES = ("Dockerfile", "build_project.py", "loopback.py", "record.py", "resolv.conf")
 REMOTE = "/tmp/aegis"
 RECORDING_LIMIT = 160 * 1024 * 1024
 SANDBOX_ERROR = "Railway couldn't operate the investigation sandbox. Check the project token and Sandbox availability."
@@ -104,20 +106,48 @@ class RailwayRunner(DockerRunner):
         if result["code"] != 0:
             raise UserError("Railway couldn't stage the investigation files in the sandbox.", 503)
 
+    @staticmethod
+    def checkpoint_name(image: str) -> str:
+        """The name follows the runner files, so a changed runner never boots from an old build."""
+        digest = sha256(image.encode())
+        for name in RUNNER_FILES:
+            content = (CONTEXT / name).read_bytes()
+            digest.update(f"\0{name}\0{len(content)}\0".encode())
+            digest.update(content)
+        return f"aegis-runner-{digest.hexdigest()[:16]}"
+
+    def has_image(self) -> bool:
+        # Docker may still be starting in a VM that has just booted.
+        ready = "for _ in $(seq 20); do docker info >/dev/null 2>&1 && break; sleep 1; done; "
+        inspect = shlex.join(("docker", "image", "inspect", "--format", "{{.Id}}", self.image))
+        return self.exec(ready + inspect, 40, cancel=self.cancel)["code"] == 0
+
+    def save(self, checkpoint: str) -> None:
+        """Keep the built image for later investigations. No package source has reached this VM yet."""
+        try:
+            self.exec("docker builder prune --all --force >/dev/null 2>&1; sync", 90, cancel=self.cancel)
+            self.bridge("checkpoint", timeout=300, cancel=self.cancel, checkpoint=checkpoint)
+        except UserError:
+            log.warning("Railway couldn't save the runner image. The next investigation will build it again.")
+
     def prepare(self) -> str:
         check_cancelled(self.cancel)
+        checkpoint = self.checkpoint_name(self.image)
         # Finish provisioning so cleanup gets the ID even when cancellation arrives during boot.
-        self.sandbox_id = self.bridge("create", timeout=100, cancel=None)["id"]
+        created = self.bridge("create", timeout=180, cancel=None, checkpoint=checkpoint)
+        self.sandbox_id = created["id"]
         check_cancelled(self.cancel)
         archive = self.workspace / "runner.tar.gz"
         with tarfile.open(archive, "w:gz") as context:
-            for name in ("Dockerfile", "build_project.py", "loopback.py", "record.py", "resolv.conf"):
+            for name in RUNNER_FILES:
                 context.add(CONTEXT / name, arcname=name)
         self.extract(archive, f"{REMOTE}/runner")
-        built = self.docker("build", "--tag", self.image, f"{REMOTE}/runner", timeout=600)
-        if built.returncode:
-            log.warning("Railway runner image build failed (%s)", built.stderr.decode(errors="replace")[-1800:])
-            raise UserError("Railway couldn't build the Sleeper runner image. Check the deployment logs.", 503)
+        if not (created.get("saved") and self.has_image()):
+            built = self.docker("build", "--tag", self.image, f"{REMOTE}/runner", timeout=1200)
+            if built.returncode:
+                log.warning("Railway runner image build failed (%s)", built.stderr.decode(errors="replace")[-1800:])
+                raise UserError("Railway couldn't build the Sleeper runner image. Check the deployment logs.", 503)
+            self.save(checkpoint)
         return super().prepare()
 
     def source_mounts(self, source: Path) -> tuple[str, str]:
