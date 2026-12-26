@@ -9,6 +9,11 @@ export const href = (query: Query = {}) => {
   return q ? `?${q}` : './'
 }
 const read = (): Query => Object.fromEntries(new URLSearchParams(location.search))
+function withMode(query: Query): Query {
+  const { mode = new URLSearchParams(location.search).get('mode'), ...route } = query
+  return mode === 'samples' ? { ...route, mode } : route
+}
+
 const Navigate = createContext<(query: Query, replace?: boolean) => void>(() => {})
 export const useNavigate = () => useContext(Navigate)
 export const RouterProvider = Navigate.Provider
@@ -21,8 +26,9 @@ export function useRouter() {
     return () => removeEventListener('popstate', sync)
   }, [])
   const navigate = useCallback((next: Query, replace = false) => {
-    history[replace ? 'replaceState' : 'pushState'](null, '', next && Object.keys(next).length ? href(next) : location.pathname)
-    setQuery(next)
+    const route = withMode(next)
+    history[replace ? 'replaceState' : 'pushState'](null, '', Object.keys(route).length ? href(route) : location.pathname)
+    setQuery(route)
     scrollTo(0, 0)
   }, [])
   return { query, navigate }
@@ -37,5 +43,5 @@ export function Link({ to, from, ...rest }: { to: Query; from?: string } & Omit<
     if (from && e.detail > 0) grow(e.currentTarget.closest('tr')?.querySelector<HTMLElement>(from) ?? null, () => navigate(to))
     else navigate(to)
   }
-  return <a {...rest} href={href(to)} onClick={go} />
+  return <a {...rest} href={href(withMode(to))} onClick={go} />
 }

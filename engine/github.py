@@ -1,10 +1,14 @@
 import json
+import os
+import ssl
 from http.client import HTTPException
 from threading import Event, Lock
 from time import monotonic, time
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
+
+import certifi
 
 from .core import UserError, check_cancelled
 
@@ -71,16 +75,20 @@ class GitHubProxy:
                     raise ValueError
             except ValueError as exc:
                 raise UserError("AEGIS_GITHUB_PROXY must be an HTTP proxy URL such as http://localhost:3128.") from exc
-        self._opener = self._build_opener(NoRedirects(), proxy_url)
-        self._artifacts = self._build_opener(ArtifactRedirects(), proxy_url)
+        context = ssl.create_default_context()
+        if not (os.environ.get("SSL_CERT_FILE") or os.environ.get("SSL_CERT_DIR")):
+            context.load_verify_locations(cafile=certifi.where())
+        self._opener = self._build_opener(NoRedirects(), proxy_url, context)
+        self._artifacts = self._build_opener(ArtifactRedirects(), proxy_url, context)
         self._rate_lock = Lock()
         self._retry_at = 0.0
 
     @staticmethod
-    def _build_opener(redirects, proxy_url):
+    def _build_opener(redirects, proxy_url, context):
+        handlers = [redirects, HTTPSHandler(context=context)]
         if proxy_url:
-            return build_opener(redirects, ProxyHandler({"https": proxy_url}))
-        return build_opener(redirects)
+            handlers.append(ProxyHandler({"https": proxy_url}))
+        return build_opener(*handlers)
 
     def api(self, repository: str, path: str, deadline: float, cancel: Event | None):
         with self._rate_lock:
@@ -179,4 +187,7 @@ class GitHubProxy:
                     raise UserError("GitHub no longer has that release or source archive. Reload the version list.", 404) from exc
                 raise UserError("GitHub refused the request. Check the repository name and GitHub access.", 502) from exc
         except (URLError, HTTPException, OSError) as exc:
+            reason = exc.reason if isinstance(exc, URLError) else exc
+            if isinstance(reason, ssl.SSLCertVerificationError):
+                raise UserError("GitHub's TLS certificate could not be verified. Check your system clock and trusted certificates.", 503) from exc
             raise UserError("GitHub could not be reached. Check your connection and try again.", 503) from exc

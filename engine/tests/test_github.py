@@ -1,9 +1,10 @@
 from io import BytesIO
+import ssl
 from threading import Event
 import unittest
 from unittest.mock import patch
-from urllib.error import HTTPError
-from urllib.request import ProxyHandler
+from urllib.error import HTTPError, URLError
+from urllib.request import HTTPSHandler, ProxyHandler
 
 from engine.core import UserError
 from engine.github import GitHubProxy
@@ -17,6 +18,25 @@ class Response(BytesIO):
 
 
 class GitHubProxyTest(unittest.TestCase):
+    def test_uses_verified_tls_for_metadata_and_artifact_downloads(self):
+        proxy = GitHubProxy()
+        api = next(handler for handler in proxy._opener.handlers if isinstance(handler, HTTPSHandler))
+        artifact = next(handler for handler in proxy._artifacts.handlers if isinstance(handler, HTTPSHandler))
+        self.assertIs(api._context, artifact._context)
+        self.assertTrue(api._context.check_hostname)
+        self.assertEqual(api._context.verify_mode, ssl.CERT_REQUIRED)
+
+    def test_reports_certificate_errors(self):
+        proxy = GitHubProxy()
+        failed = URLError(ssl.SSLCertVerificationError(1, "certificate has expired"))
+        with (
+            patch("engine.github.monotonic", return_value=100),
+            patch.object(proxy._opener, "open", side_effect=failed) as request,
+        ):
+            with self.assertRaisesRegex(UserError, "TLS certificate could not be verified"):
+                proxy.api("owner/repo", "", 110, None)
+            request.assert_called_once()
+
     def test_connect_proxy_and_origin_specific_headers(self):
         proxy = GitHubProxy(token="test-token", proxy_url="http://localhost:3128")
         handler = next(handler for handler in proxy._opener.handlers if isinstance(handler, ProxyHandler))

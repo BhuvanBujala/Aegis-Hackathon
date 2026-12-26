@@ -1,5 +1,6 @@
 from copy import deepcopy
 from collections import Counter
+from contextlib import AbstractContextManager, ExitStack
 from dataclasses import asdict, replace
 import logging
 from pathlib import Path
@@ -38,11 +39,13 @@ def require_finished(version: str, runs: list[Run]) -> None:
 
 class Investigator:
     def __init__(
-        self, catalog: Catalog, runner: DockerRunner, evidence_dir: Path, reviewer: Reviewer | None = None,
-        learning_dir: Path | None = None,
+        self, catalog: Catalog, runner: DockerRunner | None, evidence_dir: Path, reviewer: Reviewer | None = None,
+        learning_dir: Path | None = None, *,
+        runner_factory: Callable[[Event], AbstractContextManager[DockerRunner]] | None = None,
     ):
         self.catalog = catalog
         self.runner = runner
+        self.runner_factory = runner_factory
         self.evidence_dir = evidence_dir
         self.reviewer = reviewer or Reviewer()
         self.learning_dir = learning_dir
@@ -76,7 +79,7 @@ class Investigator:
 
         def run(variant, number, source, *, probe=None) -> Run:
             recording_id = f"{variant}-{number}" if probe is None else f"probe-{probe}-{number}"
-            result = self.runner.run(
+            result = runner.run(
                 job_id, recording_id, variant, source, bundle, image_id, cancel, demo,
                 project=projects[0 if variant == "baseline" else 1],
                 log_group="probes" if probe is not None else None,
@@ -87,14 +90,17 @@ class Investigator:
                 update(progress["stage"])
             return result
 
-        with TemporaryDirectory(prefix="source-", dir=bundle) as temp:
+        with TemporaryDirectory(prefix="source-", dir=bundle) as temp, ExitStack() as session:
             workspace = Path(temp)
             old_source, new_source = workspace / "baseline", workspace / "candidate"
             for variant, version, source in (("baseline", old, old_source), ("candidate", new, new_source)):
                 self.catalog.source(request.repository, version, source, cancel)
                 write_json(metadata / f"{variant}.json", asdict(version))
             projects = select_projects(old_source, new_source)
-            image_id = self.runner.prepare()
+            runner = session.enter_context(self.runner_factory(cancel)) if self.runner_factory else self.runner
+            if runner is None:
+                raise UserError("No investigation runner is configured.", 503)
+            image_id = runner.prepare()
             write_json(metadata / "project.json", {
                 "baseline": asdict(projects[0]), "candidate": asdict(projects[1]), "runnerImage": image_id,
             })
@@ -120,6 +126,7 @@ class Investigator:
                 # The demo's answer is known, so it would teach the model nothing.
                 lambda blocks, cause: None if demo else self.learn(blocks, rules, cause),
             )
+            session.close()
             update("report")
             commit = self.catalog.commit(request.repository, new, cancel) if attribution["status"] == "isolated" else None
             for index, runs in enumerate((baseline, candidate)):

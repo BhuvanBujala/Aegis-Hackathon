@@ -104,7 +104,11 @@ Our container test builds a small project of each kind. We've also checked one s
 
 Package code runs only inside containers, as an ordinary user, with no outside network, a read-only copy of the source, and limits on memory and time. The planted keys are fake and new for every run.
 
-The engine has no sign-in and listens only on your own machine. Keep it that way, because anyone who can reach it can start containers.
+The local engine listens on loopback. The Railway deployment requires a login and runs investigations in dedicated sandbox VMs.
+
+## Deploy to Railway
+
+The repository builds the frontend and API into one Railway service. The GitHub Actions workflow deploys from `main` using a Railway project token. [Railway setup](engine/README.md#railway-production)
 
 ## What's in this repo
 

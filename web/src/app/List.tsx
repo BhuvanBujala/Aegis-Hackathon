@@ -25,7 +25,7 @@ function Waiting({ items }: { items: Summary[] }) {
   return <p className="waiting">{text.length ? `${text.length > 1 ? `${text.slice(0, -1).join(', ')} and ${text.at(-1)}` : text[0]}.` : 'Nothing is waiting on you.'}</p>
 }
 
-export function List() {
+export function List({ heading = 'Investigations' }: { heading?: string }) {
   const { data, error, retry } = useLoad(load)
   const [search, setSearch] = useState('')
   const [show, setShow] = useState('all')
@@ -42,7 +42,7 @@ export function List() {
 
   return (
     <div className="page wide-page">
-      <h1>Investigations</h1>
+      <h1>{heading}</h1>
       {data && data.length > 0 && <Waiting items={data} />}
       {error && <Failure message={error} onRetry={retry} />}
       {!data && !error && <Loading what="investigations" />}

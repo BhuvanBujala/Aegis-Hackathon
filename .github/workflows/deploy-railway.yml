@@ -1,0 +1,131 @@
+name: Deploy Aegis to Railway
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/deploy-railway.yml
+      - .dockerignore
+      - Dockerfile
+      - railway.toml
+      - engine/**
+      - web/**
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Railway service name or ID (optional if the project has one service)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: aegis-railway-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    environment:
+      name: production
+      url: ${{ steps.railway.outputs.url }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install Railway CLI
+        run: npm install --global @railway/cli@5.91.2
+      - name: Deploy and check the site
+        id: railway
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN || secrets.RAILWAY_PROJECT_TOKEN }}
+          RAILWAY_SERVICE: ${{ inputs.service || vars.RAILWAY_SERVICE }}
+          RAILWAY_ENVIRONMENT: ${{ vars.RAILWAY_ENVIRONMENT || 'production' }}
+          AEGIS_ADMIN_PASSWORD: ${{ secrets.AEGIS_ADMIN_PASSWORD }}
+          AEGIS_GITHUB_TOKEN: ${{ secrets.AEGIS_GITHUB_TOKEN }}
+          AEGIS_GITHUB_PROXY: ${{ secrets.AEGIS_GITHUB_PROXY }}
+          AEGIS_PUBLIC_ORIGIN: ${{ vars.AEGIS_PUBLIC_ORIGIN }}
+          AEGIS_RELEASE: ${{ github.sha }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$RAILWAY_TOKEN" ]]; then
+            echo '::error::Set RAILWAY_TOKEN in GitHub Actions to a Railway project token for production.'
+            exit 1
+          fi
+
+          project=$(railway status --environment "$RAILWAY_ENVIRONMENT" --json)
+          service=$(jq -r --arg target "$RAILWAY_SERVICE" '
+            [.services.edges[].node | select($target == "" or .name == $target or .id == $target)]
+            | if length == 1 then .[0].id else empty end
+          ' <<< "$project")
+          if [[ -z "$service" ]]; then
+            echo '::error::Select the Aegis service with the GitHub variable RAILWAY_SERVICE or the Run workflow service input.'
+            exit 1
+          fi
+          target=(--service "$service" --environment "$RAILWAY_ENVIRONMENT")
+
+          mount=$(jq -r --arg service "$service" '
+            .environments.edges[].node.volumeInstances.edges[].node
+            | select(.serviceId == $service) | .mountPath // empty
+          ' <<< "$project")
+          if [[ -z "$mount" ]]; then
+            railway volume add "${target[@]}" --mount-path /data
+          elif [[ "$mount" != /data ]]; then
+            echo '::error::Attach the Aegis data volume at /data in Railway.'
+            exit 1
+          fi
+
+          if [[ -z "$AEGIS_PUBLIC_ORIGIN" ]]; then
+            domains=$(railway domain list "${target[@]}" --json)
+            domain=$(jq -r '.domains | (map(select(.kind == "service")) + .)[0].domain // empty' <<< "$domains")
+            if [[ -z "$domain" ]]; then
+              railway domain "${target[@]}"
+              domains=$(railway domain list "${target[@]}" --json)
+              domain=$(jq -er '.domains[0].domain | select(length > 0)' <<< "$domains")
+            fi
+            AEGIS_PUBLIC_ORIGIN="https://$domain"
+          fi
+          if [[ ! "$AEGIS_PUBLIC_ORIGIN" =~ ^https://[A-Za-z0-9.-]+/?$ ]]; then
+            echo '::error::Set AEGIS_PUBLIC_ORIGIN to the public HTTPS domain of the Aegis service.'
+            exit 1
+          fi
+
+          set_variable() {
+            printf '%s' "${!1}" | railway variable set "$1" --stdin --skip-deploys "${target[@]}"
+          }
+          if [[ -z "$AEGIS_ADMIN_PASSWORD" ]]; then
+            existing=$(railway variable list "${target[@]}" --json)
+            if ! jq -e 'has("AEGIS_ADMIN_PASSWORD")' <<< "$existing" >/dev/null; then
+              AEGIS_ADMIN_PASSWORD=$(openssl rand -hex 24)
+              echo "::add-mask::$AEGIS_ADMIN_PASSWORD"
+              echo '::notice::The initial Aegis login password is available in the Railway service Variables tab.'
+            fi
+          fi
+          for key in RAILWAY_TOKEN AEGIS_ADMIN_PASSWORD AEGIS_GITHUB_TOKEN AEGIS_GITHUB_PROXY AEGIS_PUBLIC_ORIGIN AEGIS_RELEASE GROQ_API_KEY; do
+            if [[ -n "${!key}" ]]; then
+              set_variable "$key"
+            fi
+          done
+
+          railway up "${target[@]}" --ci --message "$GITHUB_SHA"
+          origin=${AEGIS_PUBLIC_ORIGIN%/}
+          for attempt in {1..24}; do
+            if curl --fail --silent --max-time 5 "$origin/healthz" \
+              | jq -e --arg release "$AEGIS_RELEASE" '.status == "ok" and .release == $release' >/dev/null; then
+              status=$(curl --silent --max-time 5 --output /dev/null --write-out '%{http_code}' "$origin/api/info" || true)
+              if [[ "$status" == 401 ]]; then
+                printf 'url=%s\n' "$origin" >> "$GITHUB_OUTPUT"
+                printf 'Aegis is available at [%s](%s).\n' "$origin" "$origin" >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+            fi
+            sleep 5
+          done
+          echo '::error::The Railway build completed, but the public health and authentication checks did not pass.'
+          exit 1

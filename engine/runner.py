@@ -28,7 +28,7 @@ class CleanupError(UserError):
     pass
 
 
-def mount(path: Path, target: str) -> str:
+def mount(path: Path | str, target: str) -> str:
     output = StringIO()
     csv.writer(output, lineterminator="").writerow(("type=bind", f"source={path}", f"target={target}", "readonly"))
     return output.getvalue()
@@ -81,13 +81,16 @@ class DockerRunner:
             self._cleanup_needed = True
             raise CleanupError(CLEANUP_ERROR, 503)
 
+    def source_mounts(self, source: Path) -> tuple[Path | str, Path | str]:
+        return source.resolve(), (Path(__file__).with_name("container") / "resolv.conf").resolve()
+
     def run(
         self, job_id: str, run_id: str, variant: str, source: Path, bundle: Path,
         image_id: str, cancel: Event, demo: bool, *, project: Project, log_group: str | None = None,
     ) -> Run:
         check_cancelled(cancel)
         name = f"sleeper-{job_id}-{run_id}"
-        resolv = Path(__file__).with_name("container") / "resolv.conf"
+        source_path, resolv = self.source_mounts(source)
         memory = f"{project.profile.memory}m"
         command = [
             "create", "--pull=never", "--name", name, "--hostname", "sleeper",
@@ -100,8 +103,8 @@ class DockerRunner:
             "--tmpfs", "/work:rw,nosuid,nodev,size=512m,mode=0755",
             "--tmpfs", "/tmp:rw,nosuid,nodev,size=128m,mode=1777",
             "--tmpfs", "/recordings:rw,nosuid,nodev,noexec,size=28m,mode=0700",
-            "--mount", mount(source.resolve(), "/src"),
-            "--mount", mount(resolv.resolve(), "/etc/resolv.conf"),
+            "--mount", mount(source_path, "/src"),
+            "--mount", mount(resolv, "/etc/resolv.conf"),
         ]
         for capability in ("CHOWN", "SETUID", "SETGID", "SYS_PTRACE", "KILL", "NET_BIND_SERVICE"):
             command.extend(("--cap-add", capability))
@@ -170,14 +173,17 @@ class DockerRunner:
         except OSError as exc:
             raise UserError(DOCKER_ERROR, 503) from exc
 
-        if not output and process.returncode:
+        return self.parse_recording(output, process.returncode, name)
+
+    def parse_recording(self, output: bytes, returncode: int, name: str) -> dict:
+        if not output and returncode:
             state = self.docker("inspect", "--format", "{{.State.OOMKilled}}", name)
             if state.returncode == 0 and state.stdout.strip() == b"true":
                 return {"completed": False, "failure": "resources"}
         try:
             recording = json.loads(output)
             if (
-                process.returncode or recording["protocol"] != 1 or recording["networkIsolated"] is not True
+                returncode or recording["protocol"] != 1 or recording["networkIsolated"] is not True
                 or type(recording["completed"]) is not bool or not isinstance(recording["trace"], str)
             ):
                 raise ValueError

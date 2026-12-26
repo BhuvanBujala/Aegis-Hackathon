@@ -4,9 +4,16 @@ import { Wordmark } from '../logo'
 import { useBackend } from './hooks'
 import { Link } from './router'
 
-interface Props { page: string; place: string; onFind: () => void; onFile: (e: ChangeEvent<HTMLInputElement>) => void; source: string }
+interface Props {
+  page: string
+  place: string
+  browsingSamples: boolean
+  onFind: () => void
+  onFile: (e: ChangeEvent<HTMLInputElement>) => void
+  source: string
+}
 
-export function TopBar({ page, place, onFind, onFile, source }: Props) {
+export function TopBar({ page, place, browsingSamples, onFind, onFile, source }: Props) {
   const backend = useBackend()
   const [open, setOpen] = useState(false)
   useEffect(() => setOpen(false), [place])
@@ -17,12 +24,13 @@ export function TopBar({ page, place, onFind, onFile, source }: Props) {
       <button type="button" className="icon-button menu" aria-expanded={open} aria-label={open ? 'Close menu' : 'Open menu'} onClick={() => setOpen(!open)}>{open ? <X /> : <Menu />}</button>
       <div className="bar-body">
         <nav aria-label="Main">
-          <Link to={{}} aria-current={is('list')}>Investigations</Link>
+          <Link to={{ mode: 'live' }} aria-current={browsingSamples && source ? undefined : is('list')}>Investigations</Link>
+          {source && <Link to={{ mode: 'samples' }} aria-current={browsingSamples ? is('list') : undefined}>Samples</Link>}
           <Link to={{ page: 'benchmark' }} aria-current={is('benchmark')}>Benchmark</Link>
-          <Link to={{ page: 'connection' }} aria-current={is('connection')}>Connection</Link>
+          <Link to={{ page: 'connection', mode: 'live' }} aria-current={is('connection')}>Connection</Link>
         </nav>
         {/* An opened file has its own source, so this label would be wrong there. */}
-        {page !== 'file' && <Link className="source" to={{ page: 'connection' }}>{backend.kind === 'sample' ? 'Sample data. Every result is made up.' : `Connected to ${source}`}</Link>}
+        {page !== 'file' && <Link className="source" to={{ page: 'connection', mode: 'live' }}>{backend.kind === 'sample' ? 'Sample data. Every result is made up.' : `Connected to ${source}`}</Link>}
         <div className="bar-tools">
           <label className="button small file"><FolderOpen /><span>Open a report file</span><input type="file" accept=".json,application/json" onChange={onFile} /></label>
           <button type="button" className="button small" onClick={() => { setOpen(false); onFind() }}><Search />Find<kbd>⌘K</kbd></button>

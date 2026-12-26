@@ -12,11 +12,9 @@ npm test
 npm run build    # output in dist/, works on any static host
 ```
 
-## Railway frontend
+## Railway deployment
 
-Create a Railway Website from this repository with root directory `/web`, build command `npm run build` and output directory `dist`. The static build serves the landing page at `/` and the app at `/app/`. [Railway Websites](https://docs.railway.com/websites) [Railway monorepo settings](https://docs.railway.com/deployments/monorepo)
-
-The hosted frontend can show sample data and open saved reports while the production API is being set up. Once a production API is available, set `VITE_API_URL` to its HTTPS URL at build time and include the site's exact origin in the backend's `AEGIS_ORIGINS`. Keep `GROQ_API_KEY` and `AEGIS_GITHUB_TOKEN` in the backend runtime. [Backend production requirements](../engine/README.md#railway-production)
+The root Dockerfile builds the site with `VITE_API_URL=/api`. The landing page, dashboard, and API share one HTTPS domain. [Railway setup](../engine/README.md#railway-production)
 
 ## The report format
 

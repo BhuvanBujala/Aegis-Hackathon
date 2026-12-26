@@ -2,7 +2,7 @@
 
 Use Python 3.10 or later and Docker running Linux containers. Run these commands from the repository root.
 
-On Windows with PowerShell 7, Python, Node.js with npm, and Docker Desktop installed, run `.\run-local.ps1` from the repository root. It installs dependencies when needed, starts Docker Desktop if needed, builds the runner image if it is missing, and starts both services. Run it again to restart them, or use `.\run-local.ps1 -Stop` to stop the managed processes. After editing `engine/.env`, rerun the script to apply the changes. Logs are in `engine/.data/local-dev/`.
+On Windows with PowerShell 7, Python, Node.js with npm, and Docker Desktop installed, run `.\run-local.ps1` from the repository root. It installs dependencies when needed, starts Docker Desktop if needed, builds the runner image if it is missing, and starts both services. The app defaults to the local API after each launch. Run the script again to restart the services, or use `.\run-local.ps1 -Stop` to stop them. After editing `engine/.env`, rerun the script to apply the changes. Logs are in `engine/.data/local-dev/`.
 
 For manual setup, run the following commands.
 
@@ -15,6 +15,8 @@ python -m engine serve
 The API listens at **http://127.0.0.1:8000**. In the web app, open **Connection**, choose **Aegis backend**, enter that address, and choose **Test and connect**.
 
 The investigation form offers the bundled **sleeper-local/colorkit-demo**. The 1.4.1 → 1.4.2 comparison exercises a small functional fix and gives **PASS**. The 1.4.2 → 1.4.3 comparison exercises an install hook that reads a dedicated synthetic marker and contacts the runner's loopback simulator. It gives **BLOCK** and isolates the hook in `setup.py`. These comparisons use recorded Docker runs.
+
+Use **Samples** to open the bundled example reports or **Try sample packages** from the investigation form to run a simulation. Your live backend connection remains available under **Investigations**.
 
 The CLI can produce a report file directly.
 
@@ -98,13 +100,16 @@ The reviewer sends the changed lines and the labels of the new behaviors to Groq
 
 ## Railway production
 
-Railway can host the static frontend. The current API is local-only. It binds to loopback, accepts only local host headers and runs investigations through a Docker daemon that can mount its source snapshots. Railway expects a web service to listen on `0.0.0.0` and `$PORT`, and standard Railway services lack nested Docker. [Frontend settings](../web/README.md#railway-frontend) [Railway port requirements](https://docs.railway.com/networking/troubleshooting/application-failed-to-respond) [Railway Docker limitation](https://station.railway.com/questions/self-hosted-runners-limitation-0229e01a)
+The root [Dockerfile](../Dockerfile) builds Vite and serves it with FastAPI. Open `/app/` on the service's HTTPS domain. The frontend calls `/api` on the same domain, and `/healthz` responds to Railway's deployment check. Store jobs, evidence, and release history on a volume mounted at `/data`. [Railway health checks](https://docs.railway.com/deployments/healthchecks) [Railway volumes](https://docs.railway.com/volumes)
 
-Live production investigations need a Docker-capable host for the API and runner, or a runner integration with Railway Sandboxes, which provide Linux VMs with Docker. Sandbox VMs have outbound internet access, so the runner would still need to enforce offline builds inside them. The API also needs authenticated access and a persistent `AEGIS_DATA_DIR` for jobs, reports and release history. [Railway Sandboxes](https://docs.railway.com/sandboxes)
+1. Use one Railway service in the project that will host Aegis. From GitHub, set the `RAILWAY_SERVICE` Actions variable to the service name or ID when the project contains multiple services. For a custom environment or domain, set `RAILWAY_ENVIRONMENT` or `AEGIS_PUBLIC_ORIGIN` as an Actions variable.
+2. Set `RAILWAY_TOKEN` in GitHub Actions secrets to a Railway project token for that environment. To choose the browser login password, add `AEGIS_ADMIN_PASSWORD`. Add `GROQ_API_KEY` to enable the reviewer, and `AEGIS_GITHUB_TOKEN` to get GitHub's authenticated API quota. The workflow copies supplied values to the Railway service. [Railway CLI project tokens](https://docs.railway.com/cli/deploying#cicd-integration) [GitHub Actions secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)
+3. Push an app change to `main` or run **Deploy Aegis to Railway** manually in GitHub Actions. The workflow provisions `/data` and a Railway domain when needed. It verifies the health endpoint and login challenge, then prints the HTTPS URL in the run summary.
+4. Sign in as `aegis` using `AEGIS_ADMIN_PASSWORD`. If the workflow created a password, retrieve it from the service's **Variables** tab. Set `AEGIS_ADMIN_USER` there to change the username.
 
-### Production secrets
+For a dashboard-managed deployment, use the repository root with the Dockerfile, generate a public domain, attach the `/data` volume, and set the service variables in Railway. The app reads `RAILWAY_PUBLIC_DOMAIN` by default. [Railway variables](https://docs.railway.com/variables) [Railway public domains](https://docs.railway.com/networking/domains/working-with-domains)
 
-Set `GROQ_API_KEY` and, if needed, `AEGIS_GITHUB_TOKEN` where the backend process runs. For a Railway-hosted backend, use that service's Variables tab in the production environment. If GitHub Actions is your source of secrets, the workflow must explicitly write those values to the intended Railway service variables. Use an environment-scoped `RAILWAY_TOKEN` in GitHub Secrets to authenticate the Railway CLI. A GitHub-triggered deploy does not transfer Actions secrets into the running service. [Railway variables](https://docs.railway.com/variables) [Railway CLI authentication](https://docs.railway.com/cli/login) [GitHub Actions secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets)
+Each investigation boots a Railway Sandbox, builds the trusted recorder image there, and runs each package build or install in a fresh container with networking disabled. The Sandbox is deleted when the job finishes or is cancelled. The first stage of a job includes time to build the recorder image. Projects with external build dependencies need those dependencies available in their source or in a cache built into the recorder image. [Railway Sandboxes](https://docs.railway.com/sandboxes)
 
 ## Public release evidence
 

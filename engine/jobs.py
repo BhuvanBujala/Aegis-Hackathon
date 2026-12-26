@@ -143,7 +143,8 @@ class Jobs:
 
     def _work(self) -> None:
         try:
-            self.investigator.runner.cleanup_leftovers()
+            if self.investigator.runner is not None:
+                self.investigator.runner.cleanup_leftovers()
         except UserError:
             # The HTTP server can still serve saved reports while Docker is down.
             pass

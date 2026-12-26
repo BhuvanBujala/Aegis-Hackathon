@@ -1,6 +1,7 @@
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
+import { loadConnection, saveConnection } from '../backend'
 import { SAMPLE_BENCHMARK } from '../backend/samples'
 import colorkit from '../backend/samples/colorkit.json'
 import { App } from './App'
@@ -8,7 +9,7 @@ import { score } from './BenchmarkView'
 
 const at = (search = '') => { history.replaceState(null, '', `/app/${search}`); render(<App />) }
 beforeEach(() => { localStorage.clear(); sessionStorage.clear(); vi.stubGlobal('scrollTo', () => {}); HTMLDialogElement.prototype.showModal = function () { this.open = true } })
-afterEach(() => { cleanup(); vi.unstubAllGlobals() })
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 test('lists, filters and opens an investigation', async () => {
   at()
@@ -61,6 +62,85 @@ test('a real repository is refused in sample mode', async () => {
   at('?page=new')
   await userEvent.type(await screen.findByLabelText('GitHub repository'), 'https://github.com/psf/requests{Enter}')
   expect((await screen.findByRole('alert')).textContent).toContain('Connect a backend')
+})
+
+test('the local launcher uses the API when the browser has a saved sample connection', async () => {
+  const url = 'http://127.0.0.1:8000'
+  vi.stubEnv('VITE_API_URL', url)
+  vi.stubEnv('VITE_AEGIS_LOCAL_SESSION', 'first-launch')
+  localStorage.setItem('aegis.connection', JSON.stringify({ kind: 'sample' }))
+  const fetchInvestigations = vi.fn(async () => Response.json({ investigations: [] }))
+  vi.stubGlobal('fetch', fetchInvestigations)
+
+  at()
+
+  expect(await screen.findByRole('heading', { name: 'Nothing here yet' })).toBeTruthy()
+  expect(fetchInvestigations).toHaveBeenCalledWith(`${url}/investigations`, expect.anything())
+  expect(screen.getByRole('link', { name: `Connected to ${url}` })).toBeTruthy()
+})
+
+test('a local connection choice lasts until the next launcher run', () => {
+  const url = 'http://127.0.0.1:8000'
+  vi.stubEnv('VITE_API_URL', url)
+  vi.stubEnv('VITE_AEGIS_LOCAL_SESSION', 'first-launch')
+  const usual = { kind: 'http', url: 'https://backend.example' } as const
+  localStorage.setItem('aegis.connection', JSON.stringify(usual))
+
+  saveConnection({ kind: 'sample' })
+  expect(loadConnection()).toEqual({ kind: 'sample' })
+
+  vi.stubEnv('VITE_AEGIS_LOCAL_SESSION', 'next-launch')
+  expect(loadConnection()).toEqual({ kind: 'http', url })
+
+  vi.stubEnv('VITE_AEGIS_LOCAL_SESSION', '')
+  expect(loadConnection()).toEqual(usual)
+})
+
+test('the Railway build starts with the API on the current origin', async () => {
+  vi.stubEnv('VITE_API_URL', '/api')
+  localStorage.setItem('aegis.connection', JSON.stringify({ kind: 'sample' }))
+  const api = vi.fn(async () => Response.json({ investigations: [] }))
+  vi.stubGlobal('fetch', api)
+
+  at()
+
+  expect(await screen.findByRole('heading', { name: 'Nothing here yet' })).toBeTruthy()
+  expect(api).toHaveBeenCalledWith(`${location.origin}/api/investigations`, expect.anything())
+})
+
+test('a live connection can open sample reports and run a sample', async () => {
+  const url = 'http://127.0.0.1:8000'
+  const connection = JSON.stringify({ kind: 'http', url })
+  localStorage.setItem('aegis.connection', connection)
+  const api = vi.fn(async (address: string) => {
+    if (address === `${url}/info`) {
+      return Response.json({ name: 'Sleeper', version: '0.1', runOptions: [10], exampleRepositories: ['sleeper-local/colorkit-demo'] })
+    }
+    if (address === `${url}/investigations`) return Response.json({ investigations: [] })
+    throw new Error(`Unexpected live request for ${address}`)
+  })
+  vi.stubGlobal('fetch', api)
+
+  at('?page=new')
+  expect(await screen.findByRole('button', { name: 'colorkit-demo' })).toBeTruthy()
+  await userEvent.click(screen.getByRole('link', { name: 'Try sample packages' }))
+  await userEvent.click(await screen.findByRole('button', { name: 'csvtools-demo' }))
+  expect((await screen.findByLabelText(/Trusted version/) as HTMLSelectElement).value).toBe('3.0.1')
+  await userEvent.click(screen.getByRole('button', { name: 'Start investigation' }))
+  expect(await screen.findByRole('button', { name: 'Cancel investigation' })).toBeTruthy()
+  expect(new URLSearchParams(location.search).get('mode')).toBe('samples')
+
+  await userEvent.click(screen.getByRole('link', { name: 'Samples' }))
+  expect(await screen.findByRole('heading', { name: 'Sample investigations' })).toBeTruthy()
+  const report = await screen.findByRole('link', { name: 'aegis-sample/tablefmt-demo' })
+  expect(report.getAttribute('href')).toContain('mode=samples')
+  await userEvent.click(report)
+  expect(await screen.findByRole('heading', { level: 1, name: /Nothing new was seen/ })).toBeTruthy()
+
+  await userEvent.click(screen.getByRole('link', { name: 'Investigations' }))
+  expect(await screen.findByRole('heading', { name: 'Nothing here yet' })).toBeTruthy()
+  expect(localStorage.getItem('aegis.connection')).toBe(connection)
+  expect(api.mock.calls.map(([address]) => address)).toEqual([`${url}/info`, `${url}/investigations`])
 })
 
 test('a failing backend shows the error, never sample data', async () => {

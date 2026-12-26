@@ -18,23 +18,34 @@ export function parseBackendUrl(input: string) {
   }
 }
 
-/** What the user saved, else VITE_API_URL from the build, else sample data. */
+function connectionStorage() {
+  const session = import.meta.env.VITE_AEGIS_LOCAL_SESSION || undefined
+  const key = import.meta.env.VITE_API_URL === '/api' ? `${KEY}.hosted` : KEY
+  return { key: session ? `${key}.local` : key, session }
+}
+
+/** Use the saved choice for this launch, then the configured API address. */
 export function loadConnection(): Connection {
   try {
-    const saved = JSON.parse(localStorage.getItem(KEY) ?? 'null')
-    if (saved?.kind === 'sample') return { kind: 'sample' }
-    const url = saved?.kind === 'http' && parseBackendUrl(String(saved.url))
-    if (url) return { kind: 'http', url }
+    const { key, session } = connectionStorage()
+    const saved = JSON.parse(localStorage.getItem(key) ?? 'null')
+    if (!session || saved?.session === session) {
+      if (saved?.kind === 'sample') return { kind: 'sample' }
+      const url = saved?.kind === 'http' && parseBackendUrl(String(saved.url))
+      if (url) return { kind: 'http', url }
+    }
   } catch {
     // Storage is blocked or damaged: use the default.
   }
-  const built = parseBackendUrl(import.meta.env.VITE_API_URL ?? '')
+  const configured = import.meta.env.VITE_API_URL ?? ''
+  const built = parseBackendUrl(configured === '/api' ? `${location.origin}/api` : configured)
   return built ? { kind: 'http', url: built } : { kind: 'sample' }
 }
 
 export function saveConnection(connection: Connection) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(connection))
+    const { key, session } = connectionStorage()
+    localStorage.setItem(key, JSON.stringify({ ...connection, session }))
   } catch {
     // Storage is blocked: the choice lasts until the page is closed.
   }

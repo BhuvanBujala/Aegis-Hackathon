@@ -158,12 +158,15 @@ try {
     try {
         Start-LocalService 'backend' $backendPython @('-m', 'engine', 'serve', '--port', '8000') $root "$backendUrl/info"
         $previousApiUrl = $env:VITE_API_URL
+        $previousSession = $env:VITE_AEGIS_LOCAL_SESSION
         try {
             $env:VITE_API_URL = $backendUrl
+            $env:VITE_AEGIS_LOCAL_SESSION = [guid]::NewGuid().ToString('N')
             Start-LocalService 'frontend' $node @($vite, '--host', '127.0.0.1', '--port', '5173', '--strictPort') $web "$frontendUrl/app/"
         }
         finally {
             $env:VITE_API_URL = $previousApiUrl
+            $env:VITE_AEGIS_LOCAL_SESSION = $previousSession
         }
     }
     catch {

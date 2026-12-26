@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { parseRepository, type Backend, type PackageVersion } from '../backend'
 import { messageOf, useBackend, useLoad } from './hooks'
-import { useNavigate, type Query } from './router'
+import { Link, useNavigate, type Query } from './router'
 import { Failure, Loading, shortDate } from './ui'
 
 const loadInfo = (b: Backend, signal: AbortSignal) => b.info(signal)
@@ -85,6 +85,7 @@ export function New({ query }: { query: Query }) {
       <div>
         <h1>New investigation</h1>
         <p>Compare a version you trust with the update you're thinking of installing.</p>
+        {backend.kind === 'http' && <p><Link to={{ page: 'new', mode: 'samples' }}>Try sample packages</Link></p>}
       </div>
       {infoError ? <Failure message={infoError} onRetry={retry} /> : !info ? <Loading what="options" /> : (
         <form className="form" onSubmit={start} noValidate>
